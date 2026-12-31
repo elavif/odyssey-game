@@ -48,3 +48,24 @@ export const KINDS = {
   king:   { name: 'Antiphates, king of the Laestrygonians', height: 10, radius: 2.1, hp: 1100, poise: 220, walk: 2.9, run: 6.2, damageMul: 1.35, speedMul: 1, kleos: 250, actions: ['slam', 'sweep', 'stomp', 'throw'] },
 };
 export const PART_MUL = { head: 2.0, torso: 1.0, legL: 0.85, legR: 0.85, armL: 0.75, armR: 0.75 }; // downed: a further x1.4
+
+// ---- Troy (people, not giants) ----
+// Actions of soldiers. time in seconds, impact = fraction at which the blow lands or the arrow leaves.
+export const HUMAN_ACTIONS = {
+  thrust: { time: 1.15, impact: 0.55, damage: 13, range: 2.9, knockback: 3 },   // spear, over the shield
+  slash:  { time: 1.0,  impact: 0.52, damage: 11, range: 2.1, knockback: 3 },   // sword
+  heavy:  { time: 1.5,  impact: 0.60, damage: 24, range: 2.7, knockback: 7 },   // big two-step blow, captains and princes
+  bash:   { time: 0.9,  impact: 0.50, damage: 7,  range: 1.8, knockback: 8 },   // shield
+  shoot:  { time: 1.9,  impact: 0.70, damage: 12, range: 32, knockback: 2 },    // bow
+  flinch: { time: 0.4 }, block: { time: 0.4 }, fall: { time: 0.7 }, downed: { time: 2.2 }, rise: { time: 0.8 }, die: { time: 1.5 },
+  shout:  { time: 1.4, impact: 0.3 }, sleep: { time: 4 }, wake: { time: 1.2 }, // sleep loops, sitting against something
+  crawl:  { time: 1.8 }, climb: { time: 1.5 },                                 // loops: t is the cycle phase
+};
+export const SOLDIERS = { // damageMul applies to HUMAN_ACTIONS damage
+  spearman:  { name: 'Trojan spearman', hp: 78, poise: 34, walk: 1.7, run: 4.6, damageMul: 1, kleos: 9, actions: ['thrust', 'bash'], shield: true },
+  swordsman: { name: 'Trojan swordsman', hp: 64, poise: 26, walk: 1.9, run: 5.2, damageMul: 1, kleos: 8, actions: ['slash', 'slash', 'heavy'], shield: true },
+  archer:    { name: 'Trojan archer', hp: 46, poise: 18, walk: 1.8, run: 4.8, damageMul: 1, kleos: 9, actions: ['shoot', 'slash'], shield: false },
+  captain:   { name: 'Trojan captain', hp: 190, poise: 80, walk: 1.8, run: 4.9, damageMul: 1.25, kleos: 30, actions: ['thrust', 'heavy', 'bash'], shield: true },
+  deiphobus: { name: 'Deiphobus, prince of Troy', hp: 760, poise: 170, walk: 2.0, run: 5.6, damageMul: 1.5, kleos: 200, actions: ['slash', 'heavy', 'thrust', 'bash'], shield: true, boss: true },
+  menelaus:  { name: 'Menelaus', hp: 600, poise: 150, walk: 2.0, run: 5.6, damageMul: 1.3, kleos: 0, actions: ['thrust', 'slash', 'heavy'], shield: true },
+};
