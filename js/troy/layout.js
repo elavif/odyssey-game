@@ -9,12 +9,15 @@ export const STREETS = [
   R('agora', -22, 22, -20, 24),            // open square; the horse stands here
   R('gateStreet', -6, 6, 24, 56), R('gateCourt', -14, 14, 52, 66),
   R('gateway', -4, 4, 66, 72),             // under the Scaean Gate, closed by GATE until it is opened
-  R('outside', -10, 10, 72, 96),           // where the Greek army waits
+  R('outside', -26, 26, 72, 120),           // where the Greek army waits
   R('mainStreet', -6, 6, -60, -20),
   R('westLane', -36, -22, 0, 6), R('westAlley', -36, -30, -84, 6),
   R('eastLane', 22, 36, -10, -4), R('eastAlley', 30, 36, -84, -4),
   R('crossStreet', -36, 36, -43, -37),
   R('market', -18, 18, -92, -60), R('marketWest', -36, -18, -84, -78), R('marketEast', 18, 36, -84, -78),
+  // Back alleys: dark ways round the main street to the gate, for the part where Odysseus has to sneak.
+  R('pottersLane', -36, -31, 6, 62), R('pottersEnd', -31, -14, 57, 62), R('pottersCut', -31, -6, 34, 38),
+  R('dyersLane', 22, 31, 12, 16), R('dyersAlley', 26, 31, 16, 60), R('dyersEnd', 14, 26, 55, 60), R('dyersCut', 6, 26, 43, 47),
   R('ramp', -7, 7, -112, -92), R('court', -20, 20, -146, -112),
 ];
 export const BOUNDS = { x0: -56, x1: 56, z0: -166, z1: 72 };
@@ -35,17 +38,42 @@ export const PLACES = {
 export const FIRES = [
   { x: -11, z: 12, size: 1.2, stage: 0 }, { x: -13, z: 64, size: 1, stage: 0 }, { x: 13, z: 64, size: 1, stage: 0 },
   { x: -17, z: -91, size: 1, stage: 0 }, { x: 17, z: -91, size: 1, stage: 0 }, { x: -9, z: -144, size: 1, stage: 0 }, { x: 9, z: -144, size: 1, stage: 0 },
-  { x: -28, z: 20, size: 5, stage: 1, roof: true }, { x: 14, z: -31, size: 5, stage: 1, roof: true }, { x: 13, z: 36, size: 5, stage: 1, roof: true },
+  { x: -26, z: 20, size: 5, stage: 1, roof: true }, { x: 14, z: -31, size: 5, stage: 1, roof: true }, { x: 13, z: 36, size: 5, stage: 1, roof: true },
   { x: -14, z: -50, size: 6, stage: 2, roof: true }, { x: 27, z: -66, size: 6, stage: 2, roof: true }, { x: -27, z: -100, size: 6, stage: 2, roof: true },
   { x: -5, z: -28, size: 1.6, stage: 1 }, { x: 5.2, z: -52, size: 1.6, stage: 1 }, { x: -20, z: -18, size: 2, stage: 1 },
 ];
 /** Things to hide behind or push past in the streets (carts, stalls, altars). The city agent draws them. */
 export const COVER = [
+  { kind: 'cart', x: -4.6, z: 33, hx: 1.6, hz: 1, h: 1.5, rot: 0.2 }, { kind: 'stall', x: -9, z: 56.2, hx: 2, hz: 1, h: 2.4 }, { kind: 'cart', x: 11, z: 18.5, hx: 1.9, hz: 1, h: 1.5, rot: -0.4 },
+  { kind: 'cart', x: -33.8, z: 24, hx: 1, hz: 1.6, h: 1.5, rot: 0.1 }, { kind: 'stall', x: 29.6, z: 33, hx: 1.1, hz: 2, h: 2.4 },
   { kind: 'altar', x: 14, z: -8, hx: 1.6, hz: 1.2, h: 1.3 }, { kind: 'cart', x: -16, z: -9, hx: 1.9, hz: 1, h: 1.5, rot: 0.5 }, { kind: 'well', x: 15, z: 16, r: 1.3, h: 1.1 },
   { kind: 'cart', x: 3.6, z: 38, hx: 1.8, hz: 1, h: 1.5, rot: 1.2 }, { kind: 'barricade', x: -3.4, z: -30, hx: 2.4, hz: 0.7, h: 1.4, rot: 0.1 }, { kind: 'barricade', x: 3.2, z: -46, hx: 2.6, hz: 0.7, h: 1.4, rot: -0.12 },
   { kind: 'stall', x: -11, z: -70, hx: 2.2, hz: 1.2, h: 2.6 }, { kind: 'stall', x: 11, z: -72, hx: 2.2, hz: 1.2, h: 2.6 }, { kind: 'stall', x: -10, z: -86, hx: 2.2, hz: 1.2, h: 2.6 }, { kind: 'well', x: 0, z: -77, r: 1.5, h: 1.1 },
   { kind: 'altar', x: 0, z: -124, hx: 1.6, hz: 1.2, h: 1.3 }, { kind: 'column', x: -13, z: -121, r: 0.6, h: 6 }, { kind: 'column', x: 13, z: -121, r: 0.6, h: 6 }, { kind: 'column', x: -13, z: -135, r: 0.6, h: 6 }, { kind: 'column', x: 13, z: -135, r: 0.6, h: 6 },
 ];
+
+/** Trojans on the night watch. Everything here happens before the gate opens. asleep: sits and sleeps. */
+export const SENTRIES = [
+  { role: 'spearman', x: -12.5, z: 14.6, yaw: 2.6, asleep: true }, { role: 'swordsman', x: -9.2, z: 14.4, yaw: -2.6, asleep: true }, { role: 'spearman', x: -13.6, z: 10.6, yaw: 1, asleep: true },
+  { role: 'spearman', x: 3.4, z: 26, yaw: Math.PI },             // watches the square from the mouth of the gate street
+  { role: 'swordsman', x: 3.2, z: 60.5, yaw: Math.PI },          // beside the winch
+  { role: 'spearman', x: -3.4, z: 63.6, yaw: Math.PI },          // in front of the gate
+  { role: 'archer', x: 9.5, z: 57, yaw: -2.2, asleep: true },
+];
+/** Torch bearers who walk these points in a loop (or back and forth), stopping `wait` seconds at each. */
+export const PATROLS = [
+  { role: 'spearman', loop: true, wait: 2.5, points: [[-17, -13], [17, -12], [18, 8], [7, 20], [-6, 20], [-18, 6]] },
+  { role: 'swordsman', loop: false, wait: 3, points: [[-2, 30], [-2, 52]] },
+  { role: 'spearman', loop: false, wait: 3.5, points: [[28.5, 20], [28.5, 57], [17, 57.5]] },
+  { role: 'swordsman', loop: false, wait: 3, points: [[-33.5, 34], [-33.5, 59], [-18, 59.5]] },
+];
+/** How well a man standing here can be seen, 0 (deep shadow) .. 1 (firelight). Alleys are dark; open squares have moonlight. */
+export function lightAt(x, z) {
+  let l = 0.12; for (const r of STREETS) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1 && r.x1 - r.x0 > 9 && r.z1 - r.z0 > 9) { l = 0.4; break; }
+  if (Math.abs(x) < 3.2 && z > -3 && z < 10.5) l = 0.12;         // under the horse
+  for (const f of FIRES) if (!f.stage) { const d = Math.hypot(x - f.x, z - f.z); if (d < 9) l = Math.max(l, 1 - Math.max(0, d - 3) / 6 * 0.6); }
+  return l;
+}
 
 export function heightAt(x, z) { return BASE + (COURT_Y - BASE) * smooth((-93 - z) / 18); }
 export const inStreets = (x, z) => { for (const r of STREETS) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return true; return false; };

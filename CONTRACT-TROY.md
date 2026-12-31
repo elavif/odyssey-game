@@ -74,3 +74,34 @@ AI blows against the hero go through combat.strikeHero({giant: soldier, ...}); t
 As in CONTRACT.md: server on http://localhost:8137/, `node tools/shot.mjs URL OUT.png "js ||| js ||| js" waitMs` (several shots in one run), own test page `test/troy-<name>.html`, screenshots into the scratchpad directory.
 Do not use the shared browser pane, do not start or stop servers, do not commit, do not spawn agents. Run independent checks in parallel and keep any single check to about a minute.
 Expect files of other agents to appear while you work; stub what is missing, and test with the real ones when they are there.
+
+# Revision 2 (after the player's first playthrough). Overrides anything above that disagrees
+What the player said: the crawl is too slow, without suspense, a bit annoying; fighting is far too easy ("you feel like a demigod cutting down 20 Trojans at once");
+the human "waaah" sound is really grating, use war cries; few villagers were seen; the army behind the gate must be much bigger, "otherwise it's kind of pointless";
+"you should get wrecked trying to win without getting the army out first, and have to do some sneaking to get to the gate and not alert the whole city".
+
+## New flow
+horse (about 40 s, real suspense) -> **sneak**: Odysseus goes ALONE through the sleeping city to the gate; his men hide in the shadow under the horse -> open the gate (hold E for 6 s) ->
+**army**: hundreds of Greeks charge in -> streets -> market -> court. If he is discovered, `troy:alarm`: Trojans come without end from everywhere and he should die within about 30 s
+unless he is very close to the gate. After a death in the sneaking part he starts again at the horse's feet with everyone unaware.
+layout.js has new back alleys, SENTRIES, PATROLS and `lightAt(x,z)`.
+
+## Sneaking
+- Key C toggles `hero.sneaking` (crouched, 2.3 m/s). `hero.noise` = radius in metres at which he is heard now (0 still, 1.2 sneaking, 6 running, 12 sprinting, 9 fighting). Only in Troy.
+- Soldiers have `aware` 0..1 and `mind: 'asleep'|'calm'|'suspicious'|'searching'|'alert'`. Until `game.alarm` is true (ctx.alarm) Trojans use perception instead of targeting:
+  view cone about 110 degrees, range 6 + 16*light m standing, 60% of that crouched, needs a clear line (cover 1.4 m high hides a crouched man), awareness fills in
+  0.5 s close up to 3 s at the edge; sound raises suspicion and makes them walk to the spot, look about, and go back to their round. A corpse in view, a villager's scream within 16 m and a comrade's shout raise suspicion too.
+  aware = 1: mind 'alert', the man shouts for 1.6 s (action 'shout'); if he is not killed before it ends he emits `troy:alarm {soldier}`.
+- `soldier.canTakedown(hero)`: living, not alert, hero within 1.9 m and behind him (or he is asleep). Hero plays action 'takedown' (0.95 s) and calls `takeHit({attack:'takedown', damage:9999, silent:true, ...})` at 45%.
+  An arrow or any blow on an unaware man counts x3, and is silent when it kills.
+- Greeks with order {type:'hide', x, z}: crouch still, do not fight, are not noticed, until the alarm or another order.
+- `ctx` gains `alarm` (bool) and `war` (bool, after the gate is open).
+
+## Difficulty (Trojans against the hero)
+A lone hero against 3 awake Trojans must be in real trouble; against 6 he dies. Raised shields really stop light sword blows from the front (a clang, no damage, hero's combo recoils);
+answers are the hamstring cut, spear, flanking, waiting for their swing, or bow from afar. Up to 5 melee and 3 archers may attack him at a time during the alarm, 4 and 2 in the war, with overlapping but readable timing.
+A sword swing can hurt at most 2 men (combat.strikeGiants gets `maxTargets`). Ordinary men take about 4-6 clean sword hits.
+
+## New events
+hero:sneak {on} | hero:takedown {soldier} | soldier:suspicious {soldier} | soldier:spotted {soldier} (starts the shout) | soldier:calm {soldier} | troy:alarm {soldier?} | troy:army {} (the charge begins)
+intro:helen {} | intro:jab {} | intro:heart {rate} | intro:caught {}
