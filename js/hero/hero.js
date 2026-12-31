@@ -5,34 +5,39 @@ import { GRAVITY, ballisticDir, projectileSpeed } from '../combat/combat.js';
 import { createThirdPersonCamera } from './camera.js';
 
 const BUFFER = 0.25, COMBO_GRACE = 0.28, LOCK_RANGE = 45, HURT_GRACE = 0.55, DIE_TIME = 1.6, PICKUP_TIME = 0.5;
+const SNEAK_SPEED = 2.3, TAKEDOWN_TIME = 0.95, RECOIL_TIME = 0.36;
 const MIN_DRAW = 0.22, LUNGE = 0.6;             // a lunge covers LUNGE * attack.lunge metres at most
 const ORDER = ['sword', 'spear', 'bow'];
 const COMBO = { sword: ['slash1', 'slash2', 'slash3'], spear: ['thrust1', 'thrust2'] };
 
-export function createHero({ scene, camera, world, input, combat, events, model }) {
+/** stealth: C crouches and E takes unaware men down from behind. maxTargets: men one swing can hurt. */
+export function createHero({ scene, camera, world, input, combat, events, model, stealth = false, maxTargets = Infinity, wine = HERO.wine }) {
   const cam = createThirdPersonCamera({ camera, world, input, events });
   if (scene && !model.root.parent) scene.add(model.root);
 
   const move = { x: 0, y: 0 }, want = new THREE.Vector3(), dirv = new THREE.Vector3(), muzzle = new THREE.Vector3();
   const rayO = new THREE.Vector3(), rayD = new THREE.Vector3(), aimPoint = new THREE.Vector3(), tmp = new THREE.Vector3(), rollDir = new THREE.Vector3();
-  const pose = { speed: 0, moveX: 0, moveZ: 0, action: null, t: 0, weapon: 'sword', aiming: false, aimPitch: 0, draw: 0, dead: false, elapsed: 0 };
+  const pose = { speed: 0, moveX: 0, moveZ: 0, action: null, t: 0, weapon: 'sword', aiming: false, aimPitch: 0, draw: 0, dead: false, elapsed: 0, sneak: 0 };
   const strike = { origin: new THREE.Vector3(), dir: new THREE.Vector3(), range: 0, arc: 0, maxHeight: 0, damage: 0, poise: 0, weapon: '', attack: '', hitSet: null };
   const view = { position: null, alive: true, aiming: false, zoom: 0, fovAim: 48, sprint: 0, target: null, giants: null };
   let giants = [], time = 0, actionTime = 0, actionDur = 1, attack = null, attackYaw = 0, swung = false, hitSet = null, target = null, lungeLeft = 0;
   let buffered = null, bufferT = 0, combo = 0, comboT = 0, regenT = 0, exhausted = false, sprinting = false, sprintAmt = 0, noStamT = 0;
+  let victim = null, stabbed = false, fightT = 0;
   let graceT = 0, flash = 0, stride = 0, flick = 0;
   let throwCharge = 0, thrown = false, healed = false, drawing = false, wantShot = false;
 
   const hero = {
     position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, radius: HERO.radius, height: HERO.height,
     hp: HERO.maxHp, maxHp: HERO.maxHp, stamina: HERO.maxStamina, maxStamina: HERO.maxStamina,
-    weapon: 'sword', arrows: WEAPONS.bow.arrows, maxArrows: WEAPONS.bow.arrows, wine: HERO.wine, spearInHand: true,
+    weapon: 'sword', arrows: WEAPONS.bow.arrows, maxArrows: WEAPONS.bow.arrows, wine, maxWine: wine, spearInHand: true, sneaking: false, noise: 0,
     action: null, attackActive: false, aiming: false, draw: 0, alive: true, invulnerable: false,
     god: false, infiniteArrows: false, damageMul: 1, lockTarget: null,
     get cameraYaw() { return cam.yaw; }, set cameraYaw(v) { cam.yaw = v; },
     get cameraPitch() { return cam.pitch; }, set cameraPitch(v) { cam.pitch = v; },
     setGiants(list) { giants = list; },
 
+    setSneak,
+    takedownTarget: () => (stealth && !hero.action ? findVictim() : null),
     takeHit(hit) {
       if (!hero.alive || hero.god) return false;
       if (hero.invulnerable) { if (hero.action === 'roll') events.emit('hero:dodged', { attack: hit.attack }); return false; }
@@ -41,7 +46,7 @@ export function createHero({ scene, camera, world, input, combat, events, model 
       if (hit.from) dirv.set(hero.position.x - hit.from.x, 0, hero.position.z - hit.from.z); else dirv.set(0, 0, 0);
       if (dirv.lengthSq() < 1e-4) dirv.set(-Math.sin(hero.yaw), 0, -Math.cos(hero.yaw));
       hero.velocity.copy(dirv.normalize()).multiplyScalar(hit.knockback || 0);
-      stopAim(); buffered = null; attack = null; hero.attackActive = false; combo = 0; flash = 1; regenT = Math.max(regenT, 0.3);
+      stopAim(); buffered = null; attack = null; hero.attackActive = false; combo = 0; flash = 1; victim = null; setSneak(false); fightT = 1; regenT = Math.max(regenT, 0.3);
       if (hero.hp <= 0) { hero.alive = false; hero.invulnerable = false; begin('die', DIE_TIME); setLock(null); }
       else { begin('hurt', HERO.hurtTime); graceT = HURT_GRACE; hero.invulnerable = true; }
       events.emit('hero:hit', { amount, from: hit.from, attack: hit.attack });
@@ -57,7 +62,7 @@ export function createHero({ scene, camera, world, input, combat, events, model 
     giveSpear() { setSpear(true); },
     respawn({ x, z, yaw = 0 }) {
       hero.position.set(x, world.heightAt(x, z), z); hero.velocity.set(0, 0, 0); hero.yaw = yaw;
-      hero.hp = hero.maxHp; hero.stamina = hero.maxStamina; hero.arrows = hero.maxArrows; hero.wine = HERO.wine; hero.alive = true;
+      hero.hp = hero.maxHp; hero.stamina = hero.maxStamina; hero.arrows = hero.maxArrows; hero.wine = hero.maxWine; hero.alive = true; setSneak(false); victim = null; fightT = 0;
       hero.action = null; attack = null; hero.attackActive = false; hero.invulnerable = false;
       buffered = null; graceT = regenT = comboT = flash = combo = sprintAmt = 0; exhausted = false;
       stopAim(); setLock(null); setSpear(true); cam.snap(yaw); model.setFlash(0);
@@ -72,6 +77,8 @@ export function createHero({ scene, camera, world, input, combat, events, model 
   const setActors = combat.setActors;
   combat.setActors = function (h, list) { giants = list; return setActors?.call(combat, h, list); };
 
+  function setSneak(on) { on = on && stealth; if (on === hero.sneaking) return; hero.sneaking = on; events.emit('hero:sneak', { on }); }
+  function findVictim() { let best = null, bd = 9; for (const g of giants) if (g.alive && g.canTakedown?.(hero)) { const d = reach(g); if (d < bd) { bd = d; best = g; } } return best; }
   function setSpear(v) { hero.spearInHand = v; model.setSpearInHand(v); }
   function stopAim() { hero.aiming = drawing = wantShot = false; hero.draw = 0; }
   function setLock(g) { if (g === hero.lockTarget) return; hero.lockTarget = g; flick = 0; events.emit('hero:lock', { giant: g }); }
@@ -90,7 +97,7 @@ export function createHero({ scene, camera, world, input, combat, events, model 
   function freeFor(kind) {
     const a = hero.action, t = progress(), roll = kind === 'roll';
     if (!a) return true;
-    if (a === 'die') return false;
+    if (a === 'die' || a === 'takedown') return false;
     if (a === 'hurt') return roll && t > 0.5;
     if (a === 'roll') return !!WEAPONS[kind] || t > (roll ? 0.9 : 0.8);
     if (attack) return t >= (roll ? attack.active[1] : attack.chain);
@@ -208,6 +215,7 @@ export function createHero({ scene, camera, world, input, combat, events, model 
     if (pr('next') || pr('prev')) put(ORDER[(ORDER.indexOf(WEAPONS[buffered] ? buffered : hero.weapon) + (pr('next') ? 1 : 2)) % 3]);
     if (pr('roll')) put('roll');
 
+    if (stealth && pr('sneak') && hero.action !== 'takedown') setSneak(!hero.sneaking);
     if (pr('lock')) {
       if (hero.lockTarget) setLock(null);
       else { const g = pickLock(); if (g) setLock(g); else cam.yaw = hero.yaw; }    // nobody there: look ahead
@@ -229,6 +237,8 @@ export function createHero({ scene, camera, world, input, combat, events, model 
       else if (hero.hp >= hero.maxHp) events.emit('ui:toast', { text: 'You are not hurt.' });
       else { end(); stopAim(); healed = false; begin('drink', HERO.drinkTime); events.emit('hero:drink', {}); }
     } else if (b === 'interact') {
+      const v = stealth && findVictim();
+      if (v) { victim = v; stabbed = false; end(); stopAim(); begin('takedown', TAKEDOWN_TIME); events.emit('hero:takedown', { soldier: v }); return; }
       if (!hero.spearInHand && combat.tryPickupSpear(hero.position)) {
         end(); stopAim(); setSpear(true); hero.setWeapon('spear'); begin('pickup', PICKUP_TIME);
       }
@@ -260,8 +270,15 @@ export function createHero({ scene, camera, world, input, combat, events, model 
     } else stopAim();
   }
 
+  const sneakBroken = () => hero.sneaking && (hero.action === 'roll' || !!attack || hero.action === 'throw' || input.pressed('sprint'));
+  /** How far away he can be heard (metres). */
+  function loudness(speed, dt) {
+    fightT = attack || hero.action === 'throw' ? 0.6 : Math.max(0, fightT - dt);
+    return fightT > 0 ? 9 : hero.action === 'roll' ? 7 : speed < 0.4 ? 0 : hero.sneaking ? 1.2 : speed > 7 ? 12 : speed > 3.6 ? 6 : 3;
+  }
+
   function pushFromGiants(dt) {
-    if (hero.action === 'roll' || !hero.alive || dt <= 0) return;
+    if (hero.action === 'roll' || hero.action === 'takedown' || !hero.alive || dt <= 0) return;
     for (const g of giants) {
       if (!g.alive || g.removed) continue;
       const dx = hero.position.x - g.position.x, dz = hero.position.z - g.position.z, R = g.radius * 0.75 + hero.radius, d = Math.hypot(dx, dz);
@@ -284,7 +301,19 @@ export function createHero({ scene, camera, world, input, combat, events, model 
     let face = null, turn = 15;
     sprinting = false;
 
-    if (hero.action === 'die' || hero.action === 'hurt') { v.x = damp(v.x, 0, 5, dt); v.z = damp(v.z, 0, 5, dt); }
+    if (sneakBroken()) setSneak(false);
+    if (hero.action === 'takedown') {
+      v.x = v.z = 0;
+      if (victim) {
+        const g = victim, a = Math.atan2(g.position.x - pos.x, g.position.z - pos.z), gap = reach(g) - 0.55;
+        face = a; turn = 25; if (gap > 0 && t < 0.4) { const s = Math.min(gap / Math.max(dt, 1e-3), 6); v.x = Math.sin(a) * s; v.z = Math.cos(a) * s; }
+        if (!stabbed && t >= 0.45) {
+          stabbed = true; tmp.copy(g.position); tmp.y += 1.2;
+          if (g.alive) g.takeHit({ damage: 9999, poise: 0, part: 'torso', point: tmp.clone(), dir: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), weapon: 'sword', attack: 'takedown', silent: true, by: hero });
+          victim = null;
+        }
+      }
+    } else if (hero.action === 'die' || hero.action === 'hurt') { v.x = damp(v.x, 0, 5, dt); v.z = damp(v.z, 0, 5, dt); }
     else if (hero.action === 'roll') {
       const s = HERO.roll.speed * (1 - 0.62 * smooth((t - 0.5) / 0.5)); v.x = rollDir.x * s; v.z = rollDir.z * s;
       face = Math.atan2(rollDir.x, rollDir.z); turn = 30;
@@ -304,8 +333,9 @@ export function createHero({ scene, camera, world, input, combat, events, model 
       if (hero.aiming) speed = hero.weapon === 'bow' && !input.held('alt') ? HERO.walk : HERO.aimSpeed;
       else if (hero.action === 'drink') speed = HERO.aimSpeed;
       else if (hero.action === 'pickup') speed = 1.2;
-      else if (input.held('sprint') && moving && !exhausted) { sprinting = true; speed = HERO.sprint; }
+      else if (input.held('sprint') && moving && !exhausted && !hero.sneaking) { sprinting = true; speed = HERO.sprint; }
       else if (hero.lockTarget) speed *= 0.86;
+      if (hero.sneaking) speed = Math.min(speed, SNEAK_SPEED);
       speed *= 1 - 0.45 * clamp(-pos.y / 0.9, 0, 1);          // wading
       const k = moving ? 13 : 17; v.x = damp(v.x, want.x * speed, k, dt); v.z = damp(v.z, want.z * speed, k, dt);
       if (!moving && v.x * v.x + v.z * v.z < 0.0025) v.x = v.z = 0;
@@ -329,6 +359,7 @@ export function createHero({ scene, camera, world, input, combat, events, model 
     pushFromGiants(dt);
     v.y = dt > 0 ? (pos.y - oy) / dt : 0;
     const real = dt > 0 ? Math.min(moved / dt, planned) : planned;
+    hero.noise = hero.alive ? loudness(real, dt) : 0;
     if (hero.alive && hero.action !== 'roll') {
       stride += moved;
       if (stride > 1.0 + real * 0.12 && real > 0.8) { stride = 0; events.emit('hero:step', { speed: real }); }
@@ -342,7 +373,10 @@ export function createHero({ scene, camera, world, input, combat, events, model 
       strike.origin.copy(pos); strike.dir.set(Math.sin(hero.yaw), 0, Math.cos(hero.yaw));
       strike.range = attack.range; strike.arc = attack.arc; strike.maxHeight = attack.maxHeight; strike.damage = attack.damage * hero.damageMul;
       strike.poise = attack.poise; strike.weapon = hero.weapon; strike.attack = hero.action; strike.hitSet = hitSet;
-      combat.strikeGiants(strike);
+      strike.maxTargets = maxTargets;
+      for (const h of combat.strikeGiants(strike)) if (h.blocked && attack && (hero.action.startsWith('slash') || hero.action === 'thrust1')) {
+        attack = null; hero.attackActive = false; combo = 0; begin('hurt', RECOIL_TIME); hero.velocity.set(-Math.sin(hero.yaw) * 3, 0, -Math.cos(hero.yaw) * 3); break; // his shield throws the blade back
+      }
     }
 
     // Pose
@@ -350,14 +384,14 @@ export function createHero({ scene, camera, world, input, combat, events, model 
     const s = Math.sin(hero.yaw), c = Math.cos(hero.yaw), scale = real / Math.max(planned, 1e-3);
     pose.speed = real; pose.moveX = (v.x * c - v.z * s) * scale; pose.moveZ = (v.x * s + v.z * c) * scale;
     pose.action = hero.action; pose.t = progress(); pose.weapon = hero.weapon; pose.aiming = hero.aiming; pose.draw = hero.draw;
-    pose.aimPitch = damp(pose.aimPitch, hero.aiming ? cam.pitch : 0, 18, dt); pose.dead = !hero.alive; pose.elapsed = time;
+    pose.aimPitch = damp(pose.aimPitch, hero.aiming ? cam.pitch : 0, 18, dt); pose.dead = !hero.alive; pose.sneak = damp(pose.sneak, hero.sneaking ? 1 : 0, 9, dt); pose.elapsed = time;
     model.root.position.copy(pos); model.root.rotation.y = hero.yaw;
     model.animate(pose, dt);
 
     // Camera, and then launches, so that a shot uses the view the player sees
     const bow = hero.weapon === 'bow';
     view.alive = hero.alive; view.aiming = hero.aiming; view.zoom = !hero.aiming ? 0 : bow && !input.held('alt') ? 0.6 : 1;
-    view.fovAim = bow ? 44 : 50; view.sprint = sprintAmt; view.target = hero.lockTarget; view.giants = giants;
+    view.fovAim = bow ? 44 : 50; view.sprint = sprintAmt; view.target = hero.lockTarget; view.giants = giants; view.low = pose.sneak;
     cam.update(dt, view);
     if (drawing && wantShot && hero.draw >= MIN_DRAW) {
       const charge = (hero.draw - MIN_DRAW) / (1 - MIN_DRAW);

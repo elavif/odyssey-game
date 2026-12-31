@@ -77,10 +77,10 @@ export function createThirdPersonCamera({ camera, world, input, events }) {
       // Follow point
       const p = v.position, k = lerp(17, 45, aim);
       lift = damp(lift, v.alive ? near * lerp(1.0, 0.25, aim) : -0.6, 4, dt);
-      const py = Math.max(p.y, -0.5) + 1.62;
+      const py = Math.max(p.y, -0.5) + 1.62 - 0.45 * (v.low || 0);
       if (fresh) { pivot.set(p.x, py, p.z); lift = 0; }
       pivot.x = damp(pivot.x, p.x, k, dt); pivot.z = damp(pivot.z, p.z, k, dt); pivot.y = damp(pivot.y, py, 12, dt);
-      let back = lerp(5.0 + near * 2.6 * tall / 7, 2.75, aim) + v.sprint * 0.5 + (v.alive ? 0 : 1.8);
+      let back = lerp(5.0 + near * 2.6 * tall / 7, 2.75, aim) + v.sprint * 0.5 + (v.alive ? 0 : 1.8) - 0.9 * (v.low || 0) * (1 - aim);
       // A giant standing between the camera and the hero: come in front of it.
       const bx = -Math.sin(cam.yaw), bz = -Math.cos(cam.yaw); let crowded = false;
       for (const g of v.giants) {
