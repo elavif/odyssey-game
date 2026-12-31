@@ -58,7 +58,7 @@ export function createIntro({ scene, camera, input, events, world, hero, heroMod
 
   function start(onDone) {
     if (active) cleanUp();
-    done = onDone; active = true; time = stageT = hatch = skipHold = idle = noisy = warned = moved = crept = landT = 0; talk = []; line = 0; shown = ''; ropeUser = null; stage = 'opening'; intro.men = [];
+    done = onDone; active = true; time = stageT = hatch = skipHold = idle = noisy = warned = moved = crept = landT = warnN = 0; talk = []; line = 0; shown = ''; ropeUser = null; stage = 'opening'; intro.men = [];
     probeEndPose();
     Object.assign(H, { mode: 'belly', x: 0, z: START_Z, y: floorAt(START_Z), yaw: 0, v: 0, ph: 0.2, k: 0, t: 0 }); pose.weapon = hero.weapon || 'sword'; pose.action = 'crawl'; pose.t = H.ph;
     men = MEN.map((m, i) => {
@@ -162,7 +162,7 @@ export function createIntro({ scene, camera, input, events, world, hero, heroMod
       if (quiet() && H.z >= CREAK_Z - 0.3) { go('creak'); noisy = 0; events.emit('intro:creak', { power: 0.6 }); events.emit('camera:shake', { amount: 0.12 }); say(CREAK, 1.1); }
     } else if (stage === 'creak') {
       const t = stageT, len = 13.5; torchlight(t / len);
-      if (input.held('fwd')) { noisy += dt; if (t > 1.6 && noisy > 0.7 && t - warned > 2.6) { warned = t; noisy = 0; events.emit('intro:creak', { power: 1 }); events.emit('camera:shake', { amount: 0.22 }); call(hud, 'subtitle', { who: 'Menelaus', text: LOUDER[Math.min(2, (warnN++) % 3)], time: 2 }); events.emit('intro:whisper', { who: 'Menelaus' }); if (talk[line]?.said) talk[line].time += 0.6; } } else noisy = 0;
+      if (input.held('fwd')) { noisy += dt; if (warnN < 3 && t > 1.6 && noisy > 0.7 && t - warned > 2.6) { warned = t; noisy = 0; events.emit('intro:creak', { power: 1 }); events.emit('camera:shake', { amount: 0.22 }); call(hud, 'subtitle', { who: 'Menelaus', text: LOUDER[warnN++], time: 2 }); events.emit('intro:whisper', { who: 'Menelaus' }); if (talk[line]?.said) talk[line].time += 0.6; } } else noisy = 0;
       if (quiet() && t > 9) { go('leaving'); torch.intensity = 0; blades.set(torch.position, 0); say(HATCH, 0.5); }
     } else if (stage === 'leaving') {
       if (stageT > 3.2 && men[0].z > EDGE - 0.4) { if (hatch === 0) events.emit('intro:hatch', {}); hatch = Math.min(1, hatch + dt / 2.2); call(horse, 'setHatch', smooth(hatch)); }

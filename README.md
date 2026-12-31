@@ -1,7 +1,10 @@
-# Odyssey: Telepylos
+# Odyssey
 
-The start of a 3D action RPG based on the story of Odysseus. This first part is a sandbox of Telepylos, the harbour
-of the Laestrygonians, where you fight giants with a sword, a spear and a bow.
+The start of a 3D action RPG based on the story of Odysseus, with a sword, a spear and a bow. Two chapters so far:
+
+- **Troy**: crawl out of the wooden horse with your men, open the city gate for the Greek army, and fight through the
+  streets to the house of Prince Deiphobus.
+- **Telepylos**: a sandbox in the harbour of the Laestrygonians, where you fight giants.
 
 ## Play
 
@@ -22,10 +25,10 @@ Then open http://localhost:8137/.
 | Left mouse | Sword and spear: strike. Bow: hold to draw, let go to shoot |
 | Right mouse | Sword: low cut at the legs. Spear: hold to aim, let go to throw. Bow: aim |
 | 1 2 3 | Sword, spear, bow |
-| Q / E / R | Lock on / take back your spear / drink wine to heal |
+| Q / E / R | Lock on / take back your spear, turn the winch / drink wine to heal |
 | Tab | Sandbox: add giants, start waves, change the light |
 
 ## Code
 
-`CONTRACT.md` describes how the modules fit together. All combat numbers are in `js/core/config.js`.
+`CONTRACT.md` and `CONTRACT-TROY.md` describe how the modules fit together. All combat numbers are in `js/core/config.js`.
 The pages in `test/` check single modules; `tools/shot.mjs` takes screenshots with headless Chrome (macOS path).

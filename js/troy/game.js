@@ -9,7 +9,7 @@ import { createSoldier } from './soldier.js';
 const MAX_TROJANS = 15, MAX_GREEKS = 9;
 const STAGES = ['horse', 'agora', 'gate', 'streets', 'market', 'court', 'free'];
 const START = { // where the player stands when a stage is entered directly (after a death or from the sandbox)
-  agora: { ...PLACES.heroLanding, yaw: 0 }, gate: { x: 0, z: 17, yaw: 0 }, streets: { x: 0, z: 14, yaw: Math.PI },
+  agora: { x: 0, z: 11.5, yaw: 0 }, gate: { x: 0, z: 17, yaw: 0 }, streets: { x: 0, z: 14, yaw: Math.PI },
   market: { x: 0, z: -54, yaw: Math.PI }, court: { x: 0, z: -94, yaw: Math.PI }, free: { x: 0, z: -64, yaw: Math.PI },
 };
 const FIRE = { horse: 0, agora: 0, gate: 0, streets: 1, market: 2, court: 2, free: 2 };
@@ -50,9 +50,9 @@ export function createTroyGame({ scene, world, city, atmosphere, horse, nav, com
     if (trojans.filter(s => s.alive).length >= MAX_TROJANS) { if (tell) events.emit('ui:toast', { text: `There is room for ${MAX_TROJANS} Trojans at a time.` }); return null; }
     const s = add(trojans, 'trojan', role, x, z, opts); if (opts.order) s.order(opts.order); return s;
   }
-  function addGreek(role, x, z, tell = false, yaw = 0) {
+  function addGreek(role, x, z, tell = false, yaw = 0, name = undefined) {
     if (greeks.filter(s => s.alive).length >= MAX_GREEKS) { if (tell) events.emit('ui:toast', { text: `There is room for ${MAX_GREEKS} Greeks beside you.` }); return null; }
-    const s = add(greeks, 'greek', role, x, z, { yaw }); s.order({ type: 'follow' }); return s;
+    const s = add(greeks, 'greek', role, x, z, { yaw, name }); s.order({ type: 'follow' }); return s;
   }
   const open = (x, z) => world.isWalkable(x, z) && world.isWalkable(x + 0.6, z) && world.isWalkable(x - 0.6, z) && world.isWalkable(x, z + 0.6) && world.isWalkable(x, z - 0.6)
     && !world.colliders.some(c => c.top > heightAt(x, z) + 0.5 && Math.abs(c.x - x) < (c.r ?? Math.max(c.hx, c.hz)) + 0.6 && Math.abs(c.z - z) < (c.r ?? Math.max(c.hx, c.hz)) + 0.6 && (c.r || c.hx < 5 && c.hz < 5));
@@ -80,15 +80,15 @@ export function createTroyGame({ scene, world, city, atmosphere, horse, nav, com
 
   // ---- stages
   function enter(name, fresh = false) {
+    if (fresh && intro.active) intro.skip();   // first: this runs the end of the crawl, which enters the agora
     const before = stage; stage = name; time = 0; groups = []; total = 0; winch = 0; helpT = 6; villagerT = 0;
     hud.showPrompt?.(null);
     if (fresh) {
-      if (intro.active) intro.skip();
       clear(); alarm = name !== 'horse' && name !== 'agora'; won = name === 'free' && won;
       gateWant = gateOpen = STAGES.indexOf(name) >= 3 ? 1 : 0; if (gateWant) world.openGate(); else world.closeGate(); nav.refresh?.(); city.setGate(gateOpen);
       if (name === 'horse') {
         atmosphere.setStage(0, true); setObjective(null); hud.setMode?.('intro');
-        intro.start(() => { for (const [i, m] of (intro.men || []).entries()) if (i < HORSE_MEN.length) addGreek(m.role || HORSE_MEN[i], m.x, m.z, false, m.yaw); if (!greeks.length) menAtHorse(); enter('agora'); });
+        intro.start(() => { for (const [i, m] of (intro.men || []).entries()) if (i < HORSE_MEN.length) addGreek(m.role || HORSE_MEN[i], m.x, m.z, false, m.yaw, m.name); if (!greeks.length) menAtHorse(); enter('agora'); });
         return;
       }
       const s = START[name]; hero.respawn(s); horse.setInteriorVisible(false); horse.setExteriorVisible(true); horse.setHatch(1); atmosphere.setInside(false, true); hud.setMode?.('play');
