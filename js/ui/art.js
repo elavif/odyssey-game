@@ -60,3 +60,38 @@ export const FRIEZE = `<svg class="frieze-art" viewBox="0 24 1280 244" preserveA
   <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1008 54C1016 50 1024 48 1032 48M1010 66C1018 63 1024 62 1030 62M308 64C298 57 290 55 282 55M308 76C300 72 292 71 286 71"/></g>
   <path fill="currentColor" d="${wave(240, 34, 40)}"/></svg>`;
 
+
+
+// ---- chapter cards of the title screen (both 730 x 236 units)
+export const HARBOUR = FRIEZE.replace('viewBox="0 24 1280 244"', 'viewBox="496 28 730 236"').replace('frieze-art', 'card-art');
+
+const RED = '#8a2114'; // the added red of the potters
+// A flame standing on (0,0), 1 unit high
+const flame = (x, y, w, t) => `<g transform="translate(${x} ${y}) scale(${w} ${t})"><path fill="${RED}" d="M-.5 0C-.62-.25-.42-.38-.4-.58-.28-.5-.25-.42-.24-.34-.2-.6-.02-.7 0-1 .16-.84 .2-.64 .18-.46 .26-.5 .3-.58 .31-.68 .48-.48 .6-.2 .5 0Z"/><path fill="#e8a25f" d="M-.22 0C-.28-.16-.1-.26-.06-.44 .06-.32 .2-.2 .16 0Z"/></g>`;
+// A Greek warrior facing right, feet at (0,0), 54 tall to the crest
+const warrior = (x, y, s = 1, dir = 1) => `<g transform="translate(${x} ${y}) scale(${s * dir} ${s})"><path d="M23-55 11 2" stroke="currentColor" stroke-width="1.6"/><path fill="currentColor" d="M23.6-61 26-53 21-54ZM-9-52C-6-59 4-60 7-52L4-51C2-54-2-54-4-50L-8-38-11-38Z"/>
+  <path fill="currentColor" d="M-4-49C-3-54 5-54 5-48L7-45 4-44 4-41H-2ZM-6-40C-2-43 5-42 8-38L6-22-6-22ZM-7-24H7L10-13-9-14Z"/><path fill="currentColor" d="M-7-15-1-15-3-7-9 0H-4L-3 1.6H-13L-13-1-9-8ZM2-15 9-14 11-6 10 0 16 1.6H6L6-6Z"/><path d="M4-37 17-31" stroke="currentColor" stroke-width="3.6"/>
+  <circle cx="4" cy="-28" r="10.5" fill="currentColor" stroke="var(--inc)" stroke-width="1.1"/><circle cx="4" cy="-28" r="7.4" fill="none" stroke="var(--inc)" stroke-width="1"/><path d="M4-33 5.3-29.3 9-28 5.3-26.7 4-23 2.7-26.7-1-28 2.7-29.3Z" fill="var(--inc)"/><circle cx="3" cy="-49" r=".9" fill="var(--inc)"/></g>`;
+// A man letting himself down a rope at (0,0) = his upper hand
+const climber = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})" fill="currentColor"><path d="M0 0-3 10-6 15M1 9-2 14-7 17" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M-13 4C-12-3-4-3-4 4L-3 7-5 10H-11ZM-16 6C-17-3-10-6-5-3L-8-1C-12-2-13 2-13 8L-16 15Z"/>
+  <path d="M-14 11C-10 9-5 10-4 13L-6 28-15 28ZM-16 26-5 26-4 33-17 34Z"/><path d="M-13 32-5 36-1 34M-9 31-3 41 1 39 1 45" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="-16" cy="19" r="8.5" stroke="var(--inc)" stroke-width="1"/><circle cx="-16" cy="19" r="5.6" fill="none" stroke="var(--inc)" stroke-width=".9"/></g>`;
+const wheel = x => `<circle cx="${x}" cy="207" r="14" fill="currentColor"/><g stroke="var(--inc)" stroke-width="1.4" fill="none"><circle cx="${x}" cy="207" r="10.5"/><path d="M${x} 197V217M${x - 10} 207H${x + 10}"/></g><circle cx="${x}" cy="207" r="2.6" fill="var(--inc)"/>`;
+const horse = `<g fill="currentColor"><path d="M262 190 270 152C264 142 260 134 262 118L292 118C294 134 286 146 284 156L280 184 288 190ZM286 190 293 152C288 140 288 130 290 118H314C314 134 308 146 306 156L303 184 311 190ZM374 190 377 154C370 142 368 130 370 116H394C396 132 391 144 390 156L388 184 396 190ZM396 190 400 153C394 142 392 130 394 114H416C418 130 414 144 412 156L410 184 418 190Z"/>
+  <path d="M256 82C268 66 292 68 314 74 338 80 358 76 372 66 386 54 394 34 408 18 412 13 417 11 420 12L422 2 429 13C437 17 443 24 447 32L460 50C463 56 459 63 452 62L444 60C437 58 431 55 427 50 425 62 428 76 427 92 426 110 420 124 404 126 380 124 356 126 334 124 312 122 298 130 280 130 258 130 248 100 256 82Z"/>
+  <path d="M260 78C242 72 232 90 234 112 236 136 228 152 218 164 236 164 250 150 252 128 253 110 250 98 262 92Z"/></g>
+  <path fill="${RED}" d="M417 10C402 14 392 30 382 46 376 56 368 64 360 70L372 70C386 60 394 46 402 34 408 24 414 18 421 15Z"/>
+  <g fill="none" stroke="var(--inc)" stroke-width="1.5" stroke-linecap="round"><path d="M396 26 402 32M389 36 396 41M382 47 389 51M374 57 381 62M264 90C300 84 350 92 408 82M259 104C300 98 350 106 418 98M266 118C300 110 350 118 414 113M300 87V101M346 90V104M284 101V115M330 103V116M372 88V102M392 100V114"/>
+  <path d="M430 14C434 24 432 36 426 46M431 32 448 40M444 28 440 56M238 100C242 122 236 142 228 156M245 100C248 124 244 142 236 156M267 160 282 160M291 160 305 160M377 160 389 160M399 160 411 160"/><circle cx="439" cy="28" r="2.4"/></g><circle cx="456" cy="53" r="1.3" fill="var(--inc)"/>
+  <path d="M320 107H344V123H320Z" fill="var(--inc)"/><path d="M322 109H342V123H322Z" fill="#6d2c14"/><path fill="currentColor" d="M344 122 349 123 353 143 347 144Z"/>
+  <path fill="currentColor" d="M234 189H446V200H234Z"/><path d="M240 194.5H440" stroke="var(--inc)" stroke-width="1.4"/>${wheel(268)}${wheel(412)}`;
+const wall = (x0, x1, top, merlon = 12) => { let d = `M${x0} 260V${top}`; for (let x = x0; x < x1 - 1; x += merlon * 2) d += `V${top - 9}H${Math.min(x1, x + merlon)}V${top}H${Math.min(x1, x + merlon * 2)}`; return `<path fill="currentColor" d="${d}V260Z"/>`; };
+const stones = (x0, x1, y0, y1) => { let d = ''; for (let y = y0, r = 0; y < y1; y += 15, r++) { d += `M${x0} ${y}H${x1}`; for (let x = x0 + (r % 2 ? 10 : 22); x < x1; x += 26) d += `M${x} ${y}V${Math.min(y + 15, y1)}`; } return `<path d="${d}" stroke="var(--inc)" stroke-width="1" opacity=".75" fill="none"/>`; };
+export const TROY = `<svg class="card-art" viewBox="-36 -4 730 236" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  ${flame(-16, 104, 40, 56)}${flame(24, 100, 44, 74)}${flame(52, 106, 34, 52)}${flame(104, 128, 30, 42)}${flame(130, 128, 38, 62)}${flame(562, 128, 32, 46)}${flame(636, 98, 46, 70)}${flame(676, 98, 34, 48)}
+  ${wall(-70, 74, 92)}${wall(74, 158, 126)}${wall(546, 594, 126)}${wall(594, 738, 88)}
+  ${stones(-40, 72, 104, 214)}${stones(78, 156, 138, 214)}${stones(550, 592, 138, 214)}${stones(598, 700, 100, 214)}
+  <path fill="#d57a47" d="M24 128H36V146H24ZM622 124H634V142H622Z"/>${flame(30, 146, 9, 15)}${flame(628, 142, 9, 15)}
+  <path fill="currentColor" d="M-60 218H720V240H-60Z"/>${horse}
+  <path d="M332 112 334 160 333 219" fill="none" stroke="currentColor" stroke-width="2"/>${climber(334, 122, 0.9)}<g transform="translate(333 167) scale(-1 1)">${climber(0, 0, 0.9)}</g>
+  ${warrior(478, 219, 1.02, 1)}${warrior(196, 219, 1.02, -1)}${warrior(518, 219, 1.02, 1)}
+  </svg>`;

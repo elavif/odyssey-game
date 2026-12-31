@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { HERO, WEAPONS, GIANT_ACTIONS, KINDS } from '../core/config.js';
-import { ICONS, FRIEZE } from './art.js';
+import { HERO, WEAPONS, GIANT_ACTIONS, HUMAN_ACTIONS, KINDS } from '../core/config.js';
+import { ICONS, FRIEZE, TROY, HARBOUR } from './art.js';
+import { BLOCKS } from '../troy/layout.js';
 
 export const CONTROLS = [
   ['W A S D', 'Walk and run'], ['Mouse', 'Look around'], ['Shift', 'Sprint'], ['Space', 'Roll out of the way'],
@@ -10,13 +11,23 @@ export const CONTROLS = [
   ['Q', 'Keep your eyes on one giant'], ['E', 'Take back your spear'], ['R', 'Drink wine to heal'],
   ['Tab', 'Sandbox: add giants, change the light'], ['P', 'Pause'], ['M', 'Sound on or off'], ['H', 'Show or hide this list'],
 ];
+const TROY_KEYS = { Q: 'Keep your eyes on one enemy', E: 'Take back your spear, or do what the screen says', Tab: 'Sandbox: add soldiers, go to another part of the story' };
+const TITLE_KEYS = { Q: 'Keep your eyes on one enemy', E: 'Take back your spear, or do what the screen says', Tab: 'Sandbox: add enemies and try things out' };
+/** The list of controls, worded for one level ('troy', 'title', anything else: Telepylos). */
+export const controlsFor = level => { const w = level === 'troy' ? TROY_KEYS : level === 'title' ? TITLE_KEYS : null; return w ? CONTROLS.map(([k, t]) => [k, w[k] || t]) : CONTROLS; };
+const CARDS = { // used where the level list gives no words of its own
+  troy: { art: TROY, name: 'Troy', place: 'The wooden horse', text: 'The Greeks have besieged the city of Troy for ten years, and tonight Odysseus and his men are hidden inside a great wooden horse that the Trojans have pulled through their gate. Climb out, open the gate for the Greek army, and fight through the streets beside your friends.' },
+  telepylos: { art: HARBOUR, name: 'Telepylos', place: 'The harbour of the giants', text: 'On the way home from Troy, Odysseus brings his ships to rest in the harbour of the Laestrygonians, a people of giants, who throw rocks down on them. Stand on the shore with your sword, your spear and your bow, and hold the giants back from your men.' },
+};
+const LEAVE = '<button class="leave">Leave to the title screen</button>';
+const NGREEK = 30, HUMAN_BARS = 8;
 const WNAMES = ['sword', 'spear', 'bow'];
 const NBARS = 10, NNUM = 24, NARR = 6;
 const DOWN_TEXT = 'Down: strike the head';
 
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const controlsHtml = () => `<dl class="controls">${CONTROLS.map(([k, t]) => `<div><dt>${k}</dt><dd>${t}</dd></div>`).join('')}</dl>`;
+const controlsHtml = level => `<dl class="controls">${controlsFor(level).map(([k, t]) => `<div><dt>${k}</dt><dd>${t}</dd></div>`).join('')}</dl>`;
 const store = { get(k, d) { try { const v = JSON.parse(localStorage.getItem('odyssey.' + k)); return v ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('odyssey.' + k, JSON.stringify(v)); } catch { /* private window */ } } };
 
 // Write to the DOM only when the value differs from the last one written.
@@ -43,8 +54,16 @@ export function createHud({ root, camera, events }) {
       <div class="row wine"><label>Wine</label><span class="jars"></span><span class="num"><kbd>R</kbd></span></div></div>
     <div class="weapons">${WNAMES.map((w, i) => `<div class="slot" data-w="${w}"><div class="pic">${ICONS[w]}<em>${i + 1}</em></div><span class="wname">${WEAPONS[w].label}</span></div>`).join('')}<div class="wnote"></div></div>
     <div class="boss"><div class="bname"></div>${bar('bhp')}${bar('poise')}<div class="blabel"></div></div>`);
-  const screens = h('div', 'screens');
-  root.append(hud, screens);
+  // the story layer: objective, marker, prompt, spoken lines. It stays visible while the rest of the HUD is hidden in the intro.
+  const story = h('div', 'story hidden', `<div class="lbar top"></div><div class="lbar bottom"></div>
+    <div class="objective plate off" role="status"><div class="o-title"></div><div class="o-detail"></div>${bar('oprog')}</div>
+    <div class="marker off"><svg viewBox="-20 -20 40 40"><path class="m-far" d="M0-17 14 11 0 4-14 11Z"/><path class="m-here" d="M0 16 11-2 0-12-11-2Z"/></svg><span></span></div>
+    <div class="prompt off"><span class="ring"><b></b></span><span class="p-text"></span></div>
+    <div class="subtitle off"><span class="s-who"></span><span class="s-text"></span></div>`);
+  const veil = h('div', 'veil'), screens = h('div', 'screens');
+  root.append(hud, story, veil, screens);
+  const S = q => story.querySelector(q), st = { obj: S('.objective'), ot: S('.o-title'), od: S('.o-detail'), ob: S('.oprog'), of: S('.oprog .fill'), mark: S('.marker'), mt: S('.marker span'),
+    pr: S('.prompt'), ring: S('.ring'), key: S('.ring b'), pt: S('.p-text'), sub: S('.subtitle'), who: S('.s-who'), line: S('.s-text') };
   const $ = s => hud.querySelector(s);
   const world = $('.world'), el = {
     cross: $('.cross'), draw: $('.c-draw'), ticks: [...hud.querySelectorAll('.cross b')], lvl: $('.lvl'), knum: $('.knum'), kfill: $('.kleos .fill'),
@@ -57,13 +76,14 @@ export function createHud({ root, camera, events }) {
   const bars = Array.from({ length: NBARS }, () => { const e = h('div', 'ebar off', `${bar('ehp')}${bar('poise')}<span class="elabel"></span>`); world.append(e); return { e, f: e.querySelector('.ehp .fill'), g: e.querySelector('.ehp .ghost'), p: e.querySelector('.poise .fill'), l: e.querySelector('.elabel'), giant: null, seen: 0 }; });
   const nums = Array.from({ length: NNUM }, () => { const e = h('div', 'dnum off'); world.append(e); return { e, t: 9, life: 1, p: new THREE.Vector3(), dx: 0 }; });
   const arrows = Array.from({ length: NARR }, () => { const e = h('div', 'warn off', `<svg viewBox="-20 -20 40 40"><path d="M0-17 14 11 0 4-14 11Z"/></svg>`); world.append(e); return { e, giant: null, action: null, t: 0, max: 0 }; });
+  const marks = Array.from({ length: NGREEK }, () => { const e = h('div', 'greek off', '<svg viewBox="-10 -10 20 20"><path d="M-8-6H8L0 8Z"/></svg><span></span>'); world.prepend(e); return { e, l: e.lastChild, soldier: null, seen: 0 }; });
   const lockEl = h('div', 'lock off', `<svg viewBox="-30 -30 60 60"><path d="M0-26 8-14 0-9-8-14ZM0 26 8 14 0 9-8 14ZM-26 0-14-8-9 0-14 8ZM26 0 14-8 9 0 14 8Z"/></svg>`);
   const hint = h('div', 'hint plate off', '<kbd>E</kbd> take back your spear');
   world.append(lockEl, hint);
 
   // ---- state per giant, kept outside the giant object
   const info = new WeakMap();
-  const of = g => { let i = info.get(g); if (!i) info.set(g, i = { hurt: 99, aggro: false, head: null, torso: null }); return i; };
+  const of = g => { let i = info.get(g); if (!i) info.set(g, i = { hurt: 99, aggro: false, head: null, torso: null, d: 0, wallT: 0, wall: false, named: 0 }); return i; };
   const sphere = (g, part) => { const i = of(g), k = part === 'head' ? 'head' : 'torso'; if (!i[k]) i[k] = g.hitSpheres?.find(s => s.part === part) || null; return i[k]; };
   const v = new THREE.Vector3(), cam = new THREE.Vector3(), scr = { x: 0, y: 0, vis: false };
   function project(x, y, z) { // -> screen pixels; cam holds the point in camera space
@@ -73,17 +93,31 @@ export function createHud({ root, camera, events }) {
     scr.vis = cz < -0.1 && Math.abs(v.x) < 1.02 && Math.abs(v.y) < 1.05; return scr;
   }
 
+  // Is a house or the city wall between the camera and this person? Looked at five times a second each.
+  function behindWall(g, i, dt) {
+    if ((i.wallT -= dt) > 0) return i.wall; i.wallT = 0.2;
+    const m = camera.matrixWorld.elements, ax = m[12], az = m[14], dx = g.position.x - ax, dz = g.position.z - az, y = g.position.y + 1.6; i.wall = false;
+    for (const b of BLOCKS) {
+      if (b.top < y) continue; let t0 = 0, t1 = 1;
+      if (Math.abs(dx) < 1e-6) { if (Math.abs(ax - b.x) > b.hx) continue; } else { const p = (b.x - b.hx - ax) / dx, q = (b.x + b.hx - ax) / dx; t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q)); }
+      if (Math.abs(dz) < 1e-6) { if (Math.abs(az - b.z) > b.hz) continue; } else { const p = (b.z - b.hz - az) / dz, q = (b.z + b.hz - az) / dz; t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q)); }
+      if (t1 - t0 > 0.002) { i.wall = true; break; }
+    }
+    return i.wall;
+  }
+
+  let levelId = 'telepylos', mode = 'play', markerOn = false, subT = 0, promptKey = null; const markerAt = new THREE.Vector3();
   let poiseShown = 0, poiseSeen = false, spearAway = 0, lastHero = null, lastGame = null, hurtT = 0, lastHp = null, tired = 0, numI = 0, jarN = -1, jarMax = -1, helpOpen = false, playing = false;
 
   events.on('giant:aggro', ({ giant }) => { of(giant).aggro = true; });
   events.on('giant:attack', ({ giant, action }) => {
-    const a = GIANT_ACTIONS[action]; if (!a || action === 'roar') return;
+    const a = (giant.human ? HUMAN_ACTIONS : GIANT_ACTIONS)[action]; if (!a || !a.damage) return;
     const s = arrows.find(q => q.giant === giant) || arrows.find(q => !q.giant); if (!s) return;
     s.giant = giant; s.action = action; s.t = 0; s.max = a.time * a.impact / (KINDS[giant.kind]?.speedMul || 1);
   });
   events.on('giant:hit', ({ giant, point, dealt, crit }) => {
     of(giant).hurt = 0; if (!point || !(dealt > 0)) return;
-    const n = nums[numI++ % NNUM]; n.t = 0; n.life = crit ? 1.25 : 0.9; n.p.copy(point); n.dx = (numI % 2 ? 1 : -1) * (34 + numI % 3 * 14) * H / 800;
+    const n = nums[numI++ % NNUM]; n.t = 0; n.life = crit ? 1.25 : 0.9; n.p.copy(point); n.dx = (numI % 2 ? 1 : -1) * (34 + numI % 3 * 14) * H / 800 * (giant.human ? 0.6 : 1); cls(n.e, 'small', giant.human);
     text(n.e, String(Math.round(dealt))); cls(n.e, 'crit', crit); cls(n.e, 'off', false);
   });
   events.on('hero:hit', () => { hurtT = 0.5; });
@@ -104,26 +138,45 @@ export function createHud({ root, camera, events }) {
     const e = h('div', 'toast plate' + (big ? ' big' : '')); e.textContent = t; el.toasts.append(e); toasts.push({ e, t: 0, text: t });
   }
 
-  function updateGiants(dt, hero, giants, game) {
-    let king = null, used = 0, showLabel = null;
-    for (const b of bars) b.seen = 0;
+  const crowd = [], nearer = (a, b) => of(a).d - of(b).d;
+  /** People: small bars, only for those who are hurt, locked or close; the nearest first. Returns the boss, if one is fighting. */
+  function pickPeople(dt, hero, giants) {
+    let boss = null; crowd.length = 0;
     for (const g of giants) {
+      if (!g.human) continue; const i = of(g); i.hurt += dt; if (g.removed) continue;
+      const locked = hero.lockTarget === g, d = i.d = Math.hypot(g.position.x - hero.position.x, g.position.z - hero.position.z), asleep = g.action === 'sleep' || g.state === 'sleep' || g.state === 'asleep';
+      if (g.boss) { if (g.alive && (i.aggro || i.hurt < 90 || locked || (d < 30 && !asleep))) boss = g; continue; }
+      if (!((g.alive || i.hurt < 0.8) && (locked || i.hurt < 5 || (!asleep && (d < 6 || (g.hp < g.maxHp && d < 14)))))) continue;
+      if (!locked && behindWall(g, i, dt)) continue;
+      if (locked) i.d = -1; crowd.push(g);
+    }
+    crowd.sort(nearer); if (crowd.length > HUMAN_BARS) crowd.length = HUMAN_BARS; return boss;
+  }
+  function updateGiants(dt, hero, giants, game) {
+    let king = pickPeople(dt, hero, giants), used = 0, showLabel = null;
+    for (const b of bars) b.seen = 0;
+    for (const g of crowd) placeBar(g, of(g), hero.lockTarget === g);
+    for (const g of giants) {
+      if (g.human) continue;
       const i = of(g); i.hurt += dt;
       if (g.removed) continue;
       const d = Math.hypot(g.position.x - hero.position.x, g.position.z - hero.position.z), locked = hero.lockTarget === g;
       if (g.kind === 'king') { if (g.alive && (i.aggro || i.hurt < 90 || locked || d < 34)) king = g; continue; }
       if (!((g.alive || i.hurt < 0.8) && (i.hurt < 6 || (i.aggro && d < 22) || locked))) continue;
-      const s = sphere(g, 'head'), y = s && s.center.y > g.position.y ? s.center.y + s.r + 0.5 : g.position.y + g.height + 0.5;
+      placeBar(g, i, locked);
+    }
+    function placeBar(g, i, locked) {
+      const human = !!g.human, s = human ? null : sphere(g, 'head'), y = s && s.center.y > g.position.y ? s.center.y + s.r + 0.5 : g.position.y + g.height + (human ? 0.32 : 0.5);
       const p = s ? project(s.center.x, y, s.center.z) : project(g.position.x, y, g.position.z);
-      if (!p.vis && !(cam.z < -0.1 && Math.abs(v.x) < 1)) continue;
-      let b = bars.find(q => q.giant === g); if (!b) b = bars.find(q => !q.giant || !giants.includes(q.giant) || q.e._c_off !== false); if (!b || used >= NBARS) continue;
+      if (!p.vis && !(cam.z < -0.1 && Math.abs(v.x) < 1)) return;
+      let b = bars.find(q => q.giant === g); if (!b) b = bars.find(q => !q.giant || !giants.includes(q.giant) || q.e._c_off !== false); if (!b || used >= NBARS) return;
       if (b.giant !== g) { b.giant = g; b.g.style.transition = 'none'; } else if (b.g.style.transition) b.g.style.transition = '';
       b.seen = 1; used++;
       const sy = Math.max(H * 0.1, Math.min(H * 0.86, p.y)); // close up the head is off the top of the screen
       move(b.e, p.x, sy); fill(b.f, g.hp / g.maxHp); fill(b.g, g.hp / g.maxHp); fill(b.p, g.poise / g.maxPoise);
-      cls(b.e, 'off', false); cls(b.e, 'locked', locked); cls(b.e, 'down', g.downed && g.alive);
-      if (g.downed && g.alive) text(b.l, DOWN_TEXT);
-      else if (poiseShown < 9 && !showLabel && (locked || i.hurt < 6)) { showLabel = b; poiseSeen = true; text(b.l, 'Balance: break it and the giant falls'); }
+      cls(b.e, 'off', false); cls(b.e, 'locked', locked); cls(b.e, 'human', human); cls(b.e, 'down', g.downed && g.alive);
+      if (g.downed && g.alive) text(b.l, human ? 'Down: strike now' : DOWN_TEXT);
+      else if (poiseShown < 9 && !showLabel && (locked || i.hurt < 6)) { showLabel = b; poiseSeen = true; text(b.l, human ? 'Balance: break it and he falls' : 'Balance: break it and the giant falls'); }
       else text(b.l, '');
     }
     for (const b of bars) if (!b.seen) { cls(b.e, 'off', true); if (b.giant?.removed) b.giant = null; }
@@ -132,7 +185,7 @@ export function createHud({ root, camera, events }) {
       text(el.bname, king.name || KINDS.king.name); fill(el.bhp, king.hp / king.maxHp); fill(el.bhpg, king.hp / king.maxHp); fill(el.bpo, king.poise / king.maxPoise);
       cls(el.boss, 'down', king.downed);
       const lab = !showLabel && poiseShown < 9 && of(king).hurt < 6; if (lab) poiseSeen = true;
-      text(el.blabel, king.downed ? DOWN_TEXT : lab ? 'Balance: break it and the king falls' : '');
+      text(el.blabel, king.downed ? (king.human ? 'Down: strike now' : DOWN_TEXT) : lab ? (king.human ? 'Balance: break it and he falls' : 'Balance: break it and the king falls') : '');
       if (lab) showLabel = king;
     }
     if (showLabel) poiseShown += dt;
@@ -143,7 +196,7 @@ export function createHud({ root, camera, events }) {
       if (a.t > a.max || !g.alive || g.downed || g.removed || (typeof g.action === 'string' && g.action !== a.action)) { a.giant = null; cls(a.e, 'off', true); continue; }
       const s = sphere(g, 'torso'); const p = project(g.position.x, s ? s.center.y : g.position.y + g.height * 0.6, g.position.z);
       const d = Math.hypot(g.position.x - hero.position.x, g.position.z - hero.position.z);
-      if (p.vis || (a.action !== 'throw' && d > 24)) { cls(a.e, 'off', true); continue; }
+      if (p.vis || (a.action !== 'throw' && a.action !== 'shoot' && d > (g.human ? 7 : 24))) { cls(a.e, 'off', true); continue; }
       const ang = Math.atan2(cam.x, -cam.z); // 0 = ahead, clockwise
       move(a.e, W / 2 + Math.sin(ang) * Math.min(W * 0.40, H * 0.62), H / 2 - Math.cos(ang) * H * 0.33, ` rotate(${ang.toFixed(2)}rad) scale(${(0.8 + 0.5 * a.t / a.max).toFixed(2)})`);
       cls(a.e, 'off', false); cls(a.e, 'soon', a.t > a.max * 0.6);
@@ -151,18 +204,74 @@ export function createHud({ root, camera, events }) {
     const L = hero.lockTarget;
     if (L && L.alive) {
       const s = sphere(L, L.downed ? 'head' : 'torso'), p = s ? project(s.center.x, s.center.y, s.center.z) : project(L.position.x, L.position.y + L.height * 0.6, L.position.z);
-      if (p.vis) move(lockEl, p.x, p.y); cls(lockEl, 'off', !p.vis);
+      if (p.vis) move(lockEl, p.x, p.y); cls(lockEl, 'human', L.human); cls(lockEl, 'off', !p.vis);
     } else cls(lockEl, 'off', true);
   }
 
-  function update(dt, { hero, giants = [], game = {} }) {
-    lastHero = hero; lastGame = game;
-    const show = !game.mode || game.mode === 'play' || game.mode === 'pause'; playing = game.mode === 'play' || (!game.mode && !screens.firstChild);
-    cls(hud, 'hidden', !show || screens.dataset.kind === 'title');
+  function updateGreeks(dt, hero, greeks) {
+    for (const m of marks) m.seen = 0;
+    for (const g of greeks) {
+      if (!g.alive || g.removed) continue; const i = of(g), chief = g.role === 'menelaus', d = Math.hypot(g.position.x - hero.position.x, g.position.z - hero.position.z);
+      if (d > 70 || !(d > 6 || (chief && i.named < 10) || behindWall(g, i, dt))) continue;
+      const p = project(g.position.x, g.position.y + (g.height || 1.85) + 0.38, g.position.z); if (!p.vis) continue;
+      let m = marks.find(q => q.soldier === g); if (!m) m = marks.find(q => !q.soldier || !q.soldier.alive || !greeks.includes(q.soldier)); if (!m) continue;
+      m.soldier = g; m.seen = 1; if (chief) i.named += dt;
+      move(m.e, p.x, Math.max(H * 0.05, p.y), ` scale(${(d < 15 ? 1 : Math.max(0.62, 1 - (d - 15) * 0.012)).toFixed(2)})`);
+      cls(m.e, 'off', false); text(m.l, chief ? (i.named < 10 ? 'Menelaus, king of Sparta' : 'Menelaus') : '');
+    }
+    for (const m of marks) if (!m.seen) { cls(m.e, 'off', true); if (m.soldier?.removed) m.soldier = null; }
+  }
+
+  // ---- objective, marker, prompt, spoken lines
+  function setObjective(o) {
+    cls(st.obj, 'off', !o); if (!o) { st.obj._key = null; return; }
+    text(st.ot, o.title || ''); text(st.od, o.detail || ''); const has = o.progress != null; cls(st.ob, 'none', !has); if (has) fill(st.of, o.progress);
+    if (st.obj._key !== o.title) { st.obj._key = o.title; st.obj.animate?.([{ backgroundColor: 'rgba(207,111,62,.95)' }, { backgroundColor: 'rgba(23,17,13,.8)' }], { duration: 900, easing: 'ease-out' }); }
+  }
+  /** The mark is drawn at this very point, which is copied: call again to move it. */
+  function setMarker(p) { markerOn = !!p; if (p) markerAt.set(p.x, p.y || 0, p.z); else cls(st.mark, 'off', true); }
+  function subtitle(o) {
+    if (!o || !o.text) { subT = 0; cls(st.sub, 'off', true); return; }
+    text(st.who, o.who ? o.who + ':' : ''); text(st.line, o.text); subT = o.time > 0 ? o.time : 1.6 + o.text.length * 0.06; cls(st.sub, 'off', false);
+  }
+  function showPrompt(o) {
+    promptKey = o ? String(o.key ?? '') : null; cls(st.pr, 'off', !o); if (!o) return;
+    text(st.key, promptKey); text(st.pt, o.text || ''); const q = Math.round(Math.max(0, Math.min(1, o.progress || 0)) * 200) / 200;
+    cls(st.ring, 'hold', o.progress != null); if (st.ring._p !== q) { st.ring._p = q; st.ring.style.setProperty('--p', q); }
+  }
+  function setMode(m) { mode = m === 'intro' ? 'intro' : 'play'; cls(hud, 'intro', mode === 'intro'); cls(story, 'intro', mode === 'intro'); }
+  let veilOn = 0;
+  function fade(opacity = 0, seconds = 0) { veilOn = Math.max(0, Math.min(1, opacity)); veil.style.transition = seconds > 0 ? `opacity ${seconds}s linear` : 'none'; void veil.offsetWidth; veil.style.opacity = veilOn; }
+  function updateStory(dt, hero, game) {
+    if (subT > 0 && game.mode !== 'pause' && !panelOpen) { subT -= dt; if (subT <= 0) cls(st.sub, 'off', true); }
+    if (!markerOn || mode === 'intro' || !hero) { cls(st.mark, 'off', true); return; }
+    const d = Math.hypot(markerAt.x - hero.position.x, markerAt.z - hero.position.z); if (d < 3) { cls(st.mark, 'off', true); return; }
+    const p = project(markerAt.x, markerAt.y, markerAt.z), ix = W * 0.44, top = H * 0.17, bot = H * 0.74, inside = p.vis && p.x > W / 2 - ix && p.x < W / 2 + ix && p.y > top && p.y < bot;
+    let rot = 0, x = p.x, y = p.y;
+    if (!inside) { // slide it to the edge, in the direction one has to turn or look
+      const behind = cam.z > -0.1, rx = W * 0.4, ry = (bot - top) / 2, cy = (bot + top) / 2; let dx = behind ? cam.x : p.x - W / 2, dy = behind ? Math.abs(cam.z) * 0.8 : p.y - cy;
+      if (Math.abs(dx) + Math.abs(dy) < 1e-3) dy = 1;
+      const k = 1 / Math.max(Math.abs(dx) / rx, Math.abs(dy) / ry); x = W / 2 + dx * k; y = cy + dy * k; rot = Math.atan2(dx, -dy);
+    }
+    move(st.mark, x, y); cls(st.mark, 'edge', !inside); cls(st.mark, 'off', false); text(st.mt, `${Math.round(d)} m`);
+    const q = Math.round(rot * 50) / 50; if (st.mark._r !== q) { st.mark._r = q; st.mark.style.setProperty('--r', q + 'rad'); }
+  }
+
+  function setLevel(id) {
+    if (id === levelId) return; levelId = id; el.help.innerHTML = controlsHtml(id);
+    const was = panelOpen; if (panel) { panel.remove(); panel = null; toggles.length = 0; if (was) { buildPanel(); panel.classList.add('open'); } }
+    if (id !== 'troy') { setObjective(null); setMarker(null); subtitle(null); showPrompt(null); setMode('play'); for (const m of marks) { m.soldier = null; cls(m.e, 'off', true); } }
+  }
+
+  function update(dt, { hero, giants = [], greeks = [], game = {} }) {
+    lastHero = hero; lastGame = game; setLevel(game.levelId || 'telepylos');
+    const show = !game.mode || game.mode === 'play' || game.mode === 'pause' || game.mode === 'intro'; playing = game.mode === 'play' || game.mode === 'intro' || (!game.mode && !screens.firstChild);
+    const cover = screens.dataset.kind === 'title' || screens.dataset.kind === 'loading'; cls(hud, 'hidden', !show || cover); cls(story, 'hidden', !show || cover);
     for (let i = toasts.length - 1; i >= 0; i--) { const t = toasts[i]; t.t += dt; if (t.t > 3.4) { t.e.remove(); toasts.splice(i, 1); } else cls(t.e, 'leave', t.t > 3); }
     if (panelOpen) syncPanel();
     if (!show || !hero) return;
     camera.updateMatrixWorld(); // the shake and follow of this frame, so that labels do not lag
+    updateStory(dt, hero, game);
 
     const hf = hero.hp / hero.maxHp; fill(el.hp, hf); fill(el.hpg, hf); text(el.hpn, String(Math.max(0, Math.ceil(hero.hp))));
     cls(el.vit, 'low', hf < 0.3); if (lastHp !== null && hero.hp < lastHp - 0.5) hurtT = 0.5; lastHp = hero.hp;
@@ -192,12 +301,12 @@ export function createHud({ root, camera, events }) {
       cls(el.cross, 'full', dr > 0.98); cls(el.cross, 'drawing', dr > 0.02);
     }
 
-    if (away && sp && sp.state === 'stuck' && Math.hypot(sp.position.x - hero.position.x, sp.position.z - hero.position.z) < 2.6) {
+    if (away && sp && sp.state === 'stuck' && promptKey !== 'E' && Math.hypot(sp.position.x - hero.position.x, sp.position.z - hero.position.z) < 2.6) {
       const p = project(sp.position.x, sp.position.y + 1.9, sp.position.z), on = cam.z < -0.1;
       if (on) move(hint, Math.max(W * .15, Math.min(W * .85, p.x)), Math.max(H * .15, Math.min(H * .75, p.y))); cls(hint, 'off', !on);
     } else cls(hint, 'off', true);
 
-    updateGiants(dt, hero, giants, game);
+    updateGiants(dt, hero, giants, game); updateGreeks(dt, hero, greeks);
 
     for (const n of nums) {
       if (n.t >= n.life) continue; n.t += dt; const f = n.t / n.life;
@@ -215,29 +324,53 @@ export function createHud({ root, camera, events }) {
   function syncMute() { store.set('muted', settings.muted); if (muteBtn) muteBtn.textContent = muteText(); }
   function sendSettings() { events.emit('ui:sensitivity', { value: settings.sens }); events.emit('ui:volume', { value: settings.vol }); events.emit('ui:mute', { muted: settings.muted }); }
   function closeScreen() { screens.replaceChildren(); delete screens.dataset.kind; muteBtn = null; }
-  function open(kind, html, go, wait = 0) {
+  function open(kind, html, go, wait = 0, leave = null) {
     closeScreen(); screens.dataset.kind = kind;
     const s = h('section', 'screen ' + kind, html), b = s.querySelector('.go'), t0 = performance.now();
-    b.onclick = () => { if (performance.now() - t0 < wait) return; closeScreen(); go?.(); }; // wait: a click meant for the fight does not press the button
+    b.onclick = () => { if (performance.now() - t0 < wait) return; closeScreen(); go?.(); };
+    const l = s.querySelector('.leave'); if (l) l.onclick = () => { if (performance.now() - t0 < wait) return; closeScreen(); leave?.(); }; // wait: a click meant for the fight does not press the button
     screens.append(s); b.focus({ preventScroll: true }); return s;
   }
-  function showTitle(cb) {
-    cls(hud, 'hidden', true);
+  /** levels = [{id, name, place, text, ready}] in story order; cb(level id). Without levels: the title of Telepylos alone. */
+  function showTitle(cb, levels) {
+    cls(hud, 'hidden', true); cls(story, 'hidden', true);
+    if (levels?.length) {
+      const card = (l, i) => { const c = CARDS[l.id] || CARDS.telepylos, no = l.ready === false; return `<article class="chapter"><div class="cart">${c.art}</div><div class="ctext"><h2>${esc(l.name || c.name)}</h2><h3>${esc(l.place || c.place)}</h3>
+        <p>${esc(l.text || c.text)}</p><button class="${i ? '' : 'go'} pick" data-i="${i}" ${no ? 'disabled' : ''}>${no ? 'Not ready yet' : `Play ${esc(l.name || c.name)}`}</button></div></article>`; };
+      const s = open('title', `<header><h1>Odyssey</h1><p>Choose where to begin. The story goes from left to right.</p></header><div class="chapters">${levels.map(card).join('')}</div>
+        <div class="howto"><h3>Controls</h3>${controlsHtml('title')}</div>`);
+      s.classList.add('choice');
+      s.querySelectorAll('.pick').forEach(b => { b.onclick = () => { const { id } = levels[+b.dataset.i]; closeScreen(); events.emit('ui:level', { id }); sendSettings(); cb?.(id); }; });
+      return;
+    }
     open('title', `<div class="band">${FRIEZE}</div><div class="cols"><div class="intro"><h1>Odyssey</h1><h2>Telepylos</h2>
       <p>This is Telepylos, the harbour of the Laestrygonians, a people of giants. Odysseus brought his ships here to rest, and now the giants are throwing rocks down on them.</p>
       <p>You are Odysseus. You stand on the shore with your sword, your spear and your bow. Hold the giants back from your men.</p>
       <button class="go">Begin</button></div><div class="howto"><h3>Controls</h3>${controlsHtml()}</div></div>`, () => { sendSettings(); cb?.(); });
   }
-  function showDeath(cb) {
-    const g = lastGame || {}, k = g.kills | 0;
-    open('death', `<div class="card plate"><div class="meander"></div><h1>You have fallen</h1><p>${k ? `You brought down ${k} giant${k === 1 ? '' : 's'}. ` : ''}The ships are still in the harbour, and your men need you.</p><button class="go">Try again</button><div class="meander"></div></div>`, cb, 700);
+  function showLoading(on, message = 'Loading') {
+    if (!on) { if (screens.dataset.kind === 'loading') closeScreen(); return; }
+    if (screens.dataset.kind === 'loading') { text(screens.querySelector('.l-text'), String(message)); return; }
+    closeScreen(); screens.dataset.kind = 'loading'; const s = h('section', 'screen loading', '<div class="meander"></div><p class="l-text" role="status"></p><div class="meander run"></div>'); text(s.querySelector('.l-text'), String(message)); screens.append(s);
   }
-  function showPause(on, cb) {
+  function showVictory({ title = 'Victory', text: t = '', stats = [], onContinue, onLeave, continueLabel = 'Keep playing' } = {}) {
+    open('victory', `<div class="card plate"><div class="meander"></div><h1>${esc(title)}</h1><p>${esc(t)}</p>${stats.length ? `<dl class="stats">${stats.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>` : ''}
+      ${onContinue ? `<button class="go">${esc(continueLabel)}</button>${onLeave ? LEAVE : ''}` : '<button class="go">Leave to the title screen</button>'}<div class="meander"></div></div>`, onContinue || onLeave, 700, onLeave);
+  }
+  function showDeath(cb, onLeave, message) {
+    const g = lastGame || {}, k = g.kills | 0;
+    if (message || levelId === 'troy') {
+      const own = `${k ? `You brought down ${k} Trojan soldier${k === 1 ? '' : 's'}. ` : ''}Menelaus and your men are still in the city, and they need you.`;
+      open('death', `<div class="card plate"><div class="meander"></div><h1>You have fallen</h1><p>${esc(message || own)}</p><button class="go">Try again</button>${onLeave ? LEAVE : ''}<div class="meander"></div></div>`, cb, 700, onLeave); return;
+    }
+    open('death', `<div class="card plate"><div class="meander"></div><h1>You have fallen</h1><p>${k ? `You brought down ${k} giant${k === 1 ? '' : 's'}. ` : ''}The ships are still in the harbour, and your men need you.</p><button class="go">Try again</button>${onLeave ? LEAVE : ''}<div class="meander"></div></div>`, cb, 700, onLeave);
+  }
+  function showPause(on, cb, onLeave) {
     if (!on) { if (screens.dataset.kind === 'pause') closeScreen(); return; }
     const s = open('pause', `<div class="card plate wide"><div class="meander"></div><h1>Paused</h1><div class="cols"><div class="opts"><button class="go">Resume</button>
       <label>Mouse sensitivity <output class="o-s"></output><input class="i-s" type="range" min="0.3" max="3" step="0.05"></label>
       <label>Volume <output class="o-v"></output><input class="i-v" type="range" min="0" max="1" step="0.01"></label>
-      <button class="mute"></button></div>${controlsHtml()}</div><div class="meander"></div></div>`, cb);
+      <button class="mute"></button>${onLeave ? LEAVE : ''}</div>${controlsHtml(levelId)}</div><div class="meander"></div></div>`, cb, 0, onLeave);
     const q = c => s.querySelector(c), a = q('.i-s'), b = q('.i-v'); muteBtn = q('.mute');
     const paint = () => { q('.o-s').textContent = settings.sens.toFixed(2) + 'x'; q('.o-v').textContent = Math.round(settings.vol * 100) + '%'; };
     a.value = settings.sens; b.value = settings.vol; muteBtn.textContent = muteText(); paint();
@@ -249,25 +382,41 @@ export function createHud({ root, camera, events }) {
   // ---- sandbox panel
   let panelOpen = false, panel = null, time = 'dusk'; const toggles = [];
   function buildPanel() {
-    panel = h('aside', 'sandbox plate'); panel.innerHTML = '<div class="meander"></div><h3>Sandbox</h3>';
+    panel = h('aside', 'sandbox plate' + (levelId === 'troy' ? ' people' : '')); panel.innerHTML = '<div class="meander"></div><h3>Sandbox</h3>';
     const call = (name, ...a) => { try { lastGame?.sandbox?.[name]?.(...a); } catch (e) { console.error(e); } syncPanel(); };
     const btn = (parent, label, fn, note) => { const b = h('button', '', `<span>${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ''}`); b.onclick = e => { fn(); if (e.detail) b.blur(); }; parent.append(b); return b; };
     const group = c => { const g = h('div', 'grp ' + (c || '')); panel.append(g); return g; };
+    const tog = (label, fn, get) => { const b = btn(g, label, () => call(fn)); toggles.push({ b, s: b.firstChild, label, get }); };
+    const slow = () => { const s = lastGame?.slowmo; return typeof s === 'number' ? s > 0 && s < 1 : !!s; };
     let g = group();
+    if (levelId === 'troy') { troyPanel(); closeButton(); root.append(panel); return; }
     btn(g, 'Add a brute', () => call('spawn', 'brute'), 'Seven metres tall, with a tree trunk for a club. Fights up close.');
     btn(g, 'Add a rock-thrower', () => call('spawn', 'hurler'), 'Leaner, with a satchel of rocks. Throws boulders from far away.');
     btn(g, 'Add King Antiphates', () => call('spawn', 'king'), 'King of the Laestrygonians. Ten metres tall, and much harder to bring down.');
     g = group('two'); btn(g, 'Start waves', () => call('startWave')); btn(g, 'Remove all giants', () => call('clearGiants')); btn(g, 'Heal', () => call('heal'));
     g = group('two');
-    const tog = (label, fn, get) => { const b = btn(g, label, () => call(fn)); toggles.push({ b, s: b.firstChild, label, get }); };
     tog('No damage', 'toggleGod', () => lastHero?.god); tog('Endless arrows', 'toggleArrows', () => lastHero?.infiniteArrows);
     tog('Freeze giants', 'toggleAI', () => lastGame?.sandbox?.aiFrozen);
-    tog('Slow motion', 'toggleSlowmo', () => { const s = lastGame?.slowmo; return typeof s === 'number' ? s > 0 && s < 1 : !!s; });
+    tog('Slow motion', 'toggleSlowmo', slow);
     g = group('three');
     for (const n of ['Dusk', 'Noon', 'Night']) { const b = btn(g, n, () => { time = n.toLowerCase(); call('setTime', time); }); toggles.push({ b, get: () => time === n.toLowerCase() }); }
-    g = group(); btn(g, 'Close (Tab)', () => { // the same path as the key, so that main.js gives the mouse and keyboard back to the hero
-      for (const t of ['keydown', 'keyup']) dispatchEvent(new KeyboardEvent(t, { code: 'Tab', cancelable: true })); });
-    root.append(panel);
+    closeButton(); root.append(panel);
+    function troyPanel() {
+      const head = t => panel.insertBefore(h('h4', '', t), g); g.className = 'grp two'; head('Add people');
+      btn(g, 'Trojan spearman', () => call('spawn', 'spearman'), 'Fights behind a shield');
+      btn(g, 'Trojan swordsman', () => call('spawn', 'swordsman'), 'Quick, with a heavy blow');
+      btn(g, 'Trojan archer', () => call('spawn', 'archer'), 'Shoots from a distance');
+      btn(g, 'Trojan captain', () => call('spawn', 'captain'), 'Stronger, hard to push over');
+      btn(g, 'Prince Deiphobus', () => call('spawn', 'deiphobus'), 'A son of King Priam, and the hardest to beat').className = 'span';
+      btn(g, 'Greek warrior', () => call('spawnGreek'), 'Fights on your side'); btn(g, 'Villagers', () => call('spawnVillagers'), 'They run to the nearest door');
+      g = group('two'); btn(g, 'Remove all enemies', () => call('clearEnemies')); btn(g, 'Heal', () => call('heal'));
+      tog('No damage', 'toggleGod', () => lastHero?.god); tog('Endless arrows', 'toggleArrows', () => lastHero?.infiniteArrows);
+      tog('Freeze soldiers', 'toggleAI', () => lastGame?.sandbox?.aiFrozen); tog('Slow motion', 'toggleSlowmo', slow);
+      g = group('two'); head('Go to a part of the story');
+      for (const [id, t] of [['horse', 'Inside the horse'], ['agora', 'Agora, the main square'], ['gate', 'The Scaean Gate'], ['streets', 'The main street'], ['market', 'The market'], ['court', 'The court of Deiphobus']]) btn(g, t, () => call('gotoStage', id));
+    }
+    function closeButton() { g = group(); btn(g, 'Close (Tab)', () => { // the same path as the key, so that main.js gives the mouse and keyboard back to the hero
+      for (const t of ['keydown', 'keyup']) dispatchEvent(new KeyboardEvent(t, { code: 'Tab', cancelable: true })); }); }
   }
   function syncPanel() { for (const t of toggles) { const on = !!t.get(); cls(t.b, 'on', on); if (t.label) text(t.s, `${t.label}: ${on ? 'on' : 'off'}`); } }
   function toggleSandbox(game) {
@@ -276,5 +425,5 @@ export function createHud({ root, camera, events }) {
     events.emit('ui:sandbox', { open: panelOpen }); return panelOpen;
   }
 
-  return { update, toast, showTitle, showDeath, showPause, toggleSandbox, get sandboxOpen() { return panelOpen; } };
+  return { update, toast, showTitle, showDeath, showPause, showLoading, showVictory, setObjective, setMarker, subtitle, showPrompt, setMode, fade, toggleSandbox, get sandboxOpen() { return panelOpen; } };
 }

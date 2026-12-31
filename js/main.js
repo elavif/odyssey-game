@@ -1,16 +1,14 @@
 import * as THREE from 'three';
 import { createEvents } from './core/events.js';
 import { createInput } from './core/input.js';
-import { createTerrain } from './world/terrain.js';
-import { createProps } from './world/props.js';
 import { createHeroModel } from './hero/heroModel.js';
-import { createHero } from './hero/hero.js';
-import { createCombat } from './combat/combat.js';
 import { createHud } from './ui/hud.js';
 import { createAudio } from './ui/audio.js';
-import { prewarmGiantModels } from './giants/giantModel.js';
-import { createGame } from './game.js';
 
+const LEVELS = [
+  { id: 'troy', name: 'Troy', place: 'The wooden horse', ready: true, text: 'The war has lasted ten years. Tonight you are hiding inside a great wooden horse with your best men, and the Trojans have pulled it into their city.' },
+  { id: 'telepylos', name: 'Telepylos', place: 'The harbour of the giants', ready: true, text: 'On the way home your ships put in at a quiet harbour. The people who live there are the Laestrygonians, and they are giants.' },
+];
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
@@ -21,41 +19,33 @@ scene.add(camera);
 
 const events = createEvents();
 const input = createInput(canvas);
-const terrain = createTerrain({ scene, renderer });
-const props = createProps({ scene, heightAt: terrain.heightAt });
-const world = {
-  heightAt: terrain.heightAt, isWalkable: terrain.isWalkable, setTime: terrain.setTime,
-  colliders: [...terrain.colliders, ...props.colliders],
-};
-const combat = createCombat({ scene, world, camera, events });
-const model = createHeroModel();
-scene.add(model.root);
-const hero = createHero({ scene, camera, world, input, combat, events, model });
-const game = createGame({ scene, world, spawns: props.spawns, combat, events, hero });
-combat.setActors(hero, game.giants);
 const hud = createHud({ root: document.getElementById('ui'), camera, events });
 const audio = createAudio({ events, camera });
 
-let elapsed = 0, hitstop = 0, hadLock = false, deadFor = 0, deathShown = false;
+let level = null, model = null, mode = 'title', elapsed = 0, hitstop = 0, hadLock = false, deadFor = 0, deathShown = false;
 events.on('time:hitstop', ({ duration }) => { hitstop = Math.max(hitstop, duration); });
 events.on('ui:sensitivity', ({ value }) => { input.sensitivity = 0.0023 * value; });
 events.on('hero:died', () => { deadFor = 0; deathShown = false; });
+events.on('game:victory', () => { setMode('victory'); input.enabled = false; input.clear(); input.unlock(); });
+events.on('game:resume', () => play());
 
-function play() { game.mode = 'play'; input.clear(); input.enabled = true; input.lock(); audio.unlock(); }
+function setMode(m) { mode = m; if (level) level.game.mode = m; }
+const leave = () => location.reload(); // a clean start is the simplest way back to the title
+function play() { setMode('play'); input.clear(); input.enabled = true; input.lock(); audio.unlock(); }
 function pause(on) {
-  if (on) { game.mode = 'pause'; input.enabled = false; input.clear(); input.unlock(); hud.showPause(true, () => pause(false)); }
+  if (on) { setMode('pause'); input.enabled = false; input.clear(); input.unlock(); hud.showPause(true, () => pause(false), leave); }
   else { hud.showPause(false); play(); }
 }
 function sandboxPanel() {
-  if (game.mode !== 'play') return;
-  hud.toggleSandbox(game);
+  if (mode !== 'play' || !level.heroFree) return;
+  hud.toggleSandbox(level.game);
   if (hud.sandboxOpen) { input.enabled = false; input.clear(); input.unlock(); } else play();
 }
 document.addEventListener('pointerlockchange', () => {
   if (input.locked) hadLock = true;
-  else if (hadLock) { hadLock = false; if (game.mode === 'play' && !hud.sandboxOpen && hero.alive) pause(true); }
+  else if (hadLock) { hadLock = false; if (mode === 'play' && !hud.sandboxOpen && level.hero.alive) pause(true); }
 });
-canvas.addEventListener('mousedown', () => { if (game.mode === 'play' && !hud.sandboxOpen && !input.locked) input.lock(); });
+canvas.addEventListener('mousedown', () => { if (mode === 'play' && !hud.sandboxOpen && !input.locked) input.lock(); });
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
@@ -63,61 +53,62 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
+const frame = () => new Promise(r => setTimeout(r, 40));
+/** Build a chapter. Its files are only fetched when it is chosen. */
+async function load(id) {
+  setMode('loading'); audio.unlock(); hud.showLoading?.(true); await frame();
+  const mod = await import(`./levels/${id}.js`); await frame();
+  model = createHeroModel(); scene.add(model.root);
+  level = await mod.createLevel({ scene, renderer, camera, events, input, model, hud, audio });
+  Object.assign(window.odyssey, { level, model, world: level.world, hero: level.hero, game: level.game, combat: level.combat, props: level.props, terrain: level.terrain });
+  level.begin(); level.ambient(0.016, 0);
+  renderer.compile(scene, camera); renderer.render(scene, camera);
+  hud.showLoading?.(false);
+}
+
 const blade0 = new THREE.Vector3(), blade1 = new THREE.Vector3();
 /** One simulated frame. real = wall-clock seconds. */
 function step(real) {
+  if (!level || mode === 'loading') { input.endFrame(); return; }
+  const { hero, game, combat } = level;
   real = Math.min(real, 0.05);
   if (input.pressed('sandbox')) sandboxPanel();
-  if (input.pressed('pause')) { if (game.mode === 'play' && !hud.sandboxOpen) pause(true); else if (game.mode === 'pause') pause(false); }
+  if (input.pressed('pause')) { if (mode === 'play' && !hud.sandboxOpen) pause(true); else if (mode === 'pause') pause(false); }
   if (input.pressed('mute')) audio.setMuted(!audio.muted);
 
-  const running = (game.mode === 'play' && !hud.sandboxOpen) || game.mode === 'dead';
-  if (running) {
+  if ((mode === 'play' && !hud.sandboxOpen) || mode === 'dead') {
     let dt = real * (game.slowmo ? 0.35 : 1);
     if (hitstop > 0) { hitstop -= real; dt *= 0.06; }
     elapsed += dt;
-    hero.update(dt);
-    game.update(dt);
-    combat.update(dt);
+    level.update(dt);
     model.getBlade(blade0, blade1);
-    combat.vfx.updateTrail?.(blade0, blade1, !!hero.attackActive);
+    combat.vfx.updateTrail?.(blade0, blade1, level.heroFree && !!hero.attackActive);
     if (!hero.alive) {
       deadFor += real;
       if (deadFor > 2.2 && !deathShown) {
-        deathShown = true; game.mode = 'dead'; input.enabled = false; input.unlock();
-        hud.showDeath(() => { game.restart(); play(); });
+        deathShown = true; setMode('dead'); input.enabled = false; input.unlock();
+        hud.showDeath(() => { level.restart(); play(); }, leave, level.deathText);
       }
     }
-  } else {
-    elapsed += real;
-    if (game.mode === 'title') titleCamera(elapsed);
-  }
-  terrain.update(real, elapsed, hero.position);
-  props.update(real, elapsed);
-  hud.update(real, { hero, giants: game.giants, game });
-  audio.update(real, { hero, giants: game.giants, game });
+  } else elapsed += real;
+  level.ambient(real, elapsed);
+  const data = { hero, giants: level.enemies, greeks: level.greeks, game };
+  hud.update(real, data);
+  audio.update(real, data);
   input.endFrame();
-}
-function titleCamera(t) {
-  const a = Math.sin(t * 0.05) * 0.35;
-  camera.position.set(Math.sin(a) * 30 + 6, 11, 42 + Math.cos(a) * 8);
-  camera.lookAt(0, 9, -40);
 }
 
 const params = new URLSearchParams(location.search);
-prewarmGiantModels(); // build every giant body now, so adding one later does not stutter
-game.restart();
-hero.update(0.016); game.update(0.016);
-if (params.has('test')) { game.mode = 'play'; input.enabled = true; }
-else hud.showTitle(() => play());
+const manual = params.has('manual'); // automated tests drive step() themselves
+window.odyssey = { THREE, scene, camera, renderer, input, events, hud, audio, step, load,
+  get mode() { return mode; }, run(seconds, each) { for (let t = 0; t < seconds; t += 1 / 60) { each?.(t); step(1 / 60); } } };
 
 let last = performance.now();
-const manual = params.has('manual'); // automated tests drive step() themselves
 renderer.setAnimationLoop(now => {
   const real = Math.max(0, (now - last) / 1000); last = now;
   if (!manual) step(real);
-  renderer.render(scene, camera);
-  window.__ready = true;
+  if (level && mode !== 'loading') renderer.render(scene, camera);
 });
-window.odyssey = { THREE, scene, camera, renderer, world, hero, game, combat, input, events, hud, audio, step, props, terrain, model,
-  run(seconds, each) { for (let t = 0; t < seconds; t += 1 / 60) { each?.(t); step(1 / 60); } } };
+
+if (params.has('test')) { await load(params.get('level') || 'telepylos'); setMode('play'); input.enabled = true; window.__ready = true; }
+else { hud.showTitle(async id => { input.lock(); await load(typeof id === 'string' ? id : 'telepylos'); play(); }, LEVELS); window.__ready = true; }

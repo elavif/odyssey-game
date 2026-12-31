@@ -1,0 +1,28 @@
+<!DOCTYPE html><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<body style="margin:0;background:#222;overflow:hidden"><script type="module">
+// ?night=1 ?men=1  ; window.look(x,y,z, tx,ty,tz, fov) , window.crawl(z, back, h), window.horse
+import * as T from 'three'; import { createHorse } from '../js/troy/horse.js'; import { FIRES, BLOCKS, createTroyWorld } from '../js/troy/layout.js';
+const q = new URLSearchParams(location.search), night = q.has('night');
+const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(1280, 800); r.shadowMap.enabled = true; r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1; document.body.append(r.domElement);
+const s = new T.Scene(), cam = new T.PerspectiveCamera(50, 1.6, .05, 400); window.T = T; window.cam = cam; window.scene = s; window.r = r;
+s.background = new T.Color(night ? 0x141c3a : 0x9fb0c4); s.fog = new T.Fog(s.background, 60, 260);
+const hemi = new T.HemisphereLight(night ? 0x5a70b8 : 0xe8eef8, night ? 0x3a3040 : 0x9a8468, night ? 1.1 : 1.5); s.add(hemi);
+const sun = new T.DirectionalLight(night ? 0x9db8ff : 0xfff0da, night ? 1.8 : 2.8); sun.position.set(-22, 34, 26); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .04; Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, far: 120 }); s.add(sun, sun.target);
+if (night) { const f = FIRES[0], p = new T.PointLight(0xff8a3c, 260, 40, 1.8); p.position.set(f.x, 3, f.z); s.add(p); const p2 = new T.PointLight(0xff8a3c, 120, 40, 1.8); p2.position.set(9, 3, -9); s.add(p2); }
+const gr = new T.Mesh(new T.PlaneGeometry(300, 300).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: 0x9a8468 })); gr.position.y = 1; gr.receiveShadow = true; s.add(gr); const gh = new T.GridHelper(60, 40, 0x6a5a48, 0x7a6a55); gh.position.y = 1.01; s.add(gh);
+for (const b of BLOCKS) { const m = new T.Mesh(new T.BoxGeometry(b.hx * 2, b.top, b.hz * 2), new T.MeshStandardMaterial({ color: 0xb89a70 })); m.position.set(b.x, b.top / 2, b.z); m.receiveShadow = true; s.add(m); }
+let atmo = null; if (q.has('real')) { const { createAtmosphere } = await import('../js/troy/atmosphere.js'); for (const c of [...s.children]) s.remove(c); atmo = window.atmo = createAtmosphere({ scene: s, renderer: r, world: createTroyWorld() });
+  try { const { createCity } = await import('../js/troy/city.js'); window.city = createCity({ scene: s, world: createTroyWorld() }); } catch (e) { window.cityError = String(e); } }
+const t0 = performance.now(); const horse = window.horse = createHorse({ scene: s }); window.buildMs = performance.now() - t0; horse.setInteriorVisible(false);
+const man = (x, y, z, stand) => { const g = new T.Group(), M = new T.MeshStandardMaterial({ color: 0x3a6ea8, flatShading: true }), S = new T.MeshStandardMaterial({ color: 0xb98a62, flatShading: true }), B = new T.MeshStandardMaterial({ color: 0xc88a42, flatShading: true }); const a = (G, mat, X, Y, Z) => { const m = new T.Mesh(G, mat); m.position.set(X, Y, Z); m.castShadow = true; g.add(m); };
+  if (stand) { a(new T.BoxGeometry(.5, .7, .3), M, 0, 1.15, 0); a(new T.BoxGeometry(.4, .8, .25), S, 0, .4, 0); a(new T.IcosahedronGeometry(.17, 1), B, 0, 1.68, 0); } else { a(new T.BoxGeometry(.46, .28, .75), M, 0, .42, 0); a(new T.BoxGeometry(.4, .24, .9), S, 0, .2, -.75); a(new T.IcosahedronGeometry(.17, 1), B, 0, .55, .52); for (const k of [-.22, .22]) a(new T.BoxGeometry(.1, .4, .12), S, k, .2, .35); }
+  g.position.set(x, y, z); s.add(g); return g; };
+if (q.has('scale')) man(3.2, 1, -3, true), man(-3, 1, 12, true);
+window.hero = null; window.men = () => { for (let i = 0; i < 9; i++) { const p = horse.slotFor(i); man(p.x, horse.floorHeight(p.z), p.z); } window.hero = man(0, 7.2, 0); };
+if (q.has('men')) men();
+let el = 3; const F = new T.Vector3(0, 1, 4), draw = () => { horse.update(1 / 60, el); if (atmo) for (let i = 0; i < 40; i++) atmo.update(.05, el, F); if (window.city) city.update(1 / 60, el, F); r.render(s, cam); return r.info.render.calls; };
+window.look = (x, y, z, a, b, c, f = 50) => { cam.fov = f; cam.updateProjectionMatrix(); cam.position.set(x, y, z); cam.lookAt(a, b, c); return draw(); };
+window.crawl = (z, back = 2, h = 1.35) => { horse.setInteriorVisible(true); if (atmo) atmo.setInside(true); else if (!r._d) { hemi.intensity *= .35; r._d = 1; } if (hero) hero.position.z = z; return look(.15, 7.2 + h, z - back, 0, 7.2 + .75, z + 1.6, 62); };
+window.draw = draw; window.step = n => { for (let i = 0; i < n; i++) el += 1 / 60; return draw(); };
+look(-14, 5, -16, 0, 7, 3); window.__ready = true;
+</script>

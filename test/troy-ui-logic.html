@@ -1,0 +1,18 @@
+<!DOCTYPE html><meta charset="utf-8"><body><iframe id="f" src="troy-ui.html?s=fight" style="width:1280px;height:720px;border:0"></iframe><script type="module">
+// asserts on the HUD's logic, run inside the stub page
+const w = f.contentWindow; await new Promise(r => { const t = setInterval(() => { if (w.__ready) { clearInterval(t); r(); } }, 50); });
+const { hud, hero, giants, greeks, game, events, step, V, log } = w, d = w.document, bad = [], ok = (n, c) => { if (!c) bad.push(n); }, q = s => d.querySelector(s), vis = e => e && w.getComputedStyle(e).visibility !== 'hidden', n = s => [...d.querySelectorAll(s)].filter(vis).length;
+step(); ok('sleeping man without a bar', n('.ebar') <= 5); ok('some bars', n('.ebar.human') >= 2); ok('no giant bars', n('.ebar:not(.human)') === 0);
+events.emit('giant:attack', { giant: giants[5], action: 'slash' }); giants[5].position.set(3, 1, -13); step(2); ok('arrow for a blow from behind', n('.warn') === 1); step(40); ok('arrow gone after impact', n('.warn') === 0);
+events.emit('giant:attack', { giant: giants[5], action: 'shout' }); step(1); ok('no arrow for a shout', n('.warn') === 0);
+hud.subtitle({ who: 'A', text: 'b', time: .5 }); step(1); ok('subtitle on', vis(q('.subtitle'))); game.mode = 'pause'; step(60); ok('subtitle waits in pause', vis(q('.subtitle'))); game.mode = 'play'; step(40); ok('subtitle off', !vis(q('.subtitle')));
+for (const [x, z, side] of [[60, -18, 'r'], [-60, -18, 'l'], [0, 40, 'b']]) { hud.setMarker(V(x, 1, z)); step(1); const r = q('.marker').getBoundingClientRect(); ok('marker ' + side, r.x > 0 && r.x < 1280 && r.y > 0 && r.y < 720 && (side === 'r' ? r.x > 900 : side === 'l' ? r.x < 380 : r.y > 480)); }
+greeks[0].position.set(-40, 1, -30); step(20); const far = n('.greek'); greeks.forEach(g => { g.alive = false; }); step(1); ok('dead friends have no mark', far > 0 && n('.greek') === 0);
+hud.toggleSandbox(game); step(1); const press = t => [...d.querySelectorAll('.sandbox button')].find(b => b.textContent.startsWith(t)).click(); ['Trojan spearman', 'Trojan swordsman', 'Trojan archer', 'Trojan captain', 'Prince', 'Greek', 'Villagers', 'Remove', 'Heal', 'Inside', 'Agora', 'The Scaean', 'The main', 'The market', 'The court', 'No damage'].forEach(press);
+ok('calls', JSON.stringify(game.calls) === JSON.stringify([['spawn', 'spearman'], ['spawn', 'swordsman'], ['spawn', 'archer'], ['spawn', 'captain'], ['spawn', 'deiphobus'], ['spawnGreek'], ['spawnVillagers'], ['clearEnemies'], ['heal'], ...['horse', 'agora', 'gate', 'streets', 'market', 'court'].map(s => ['gotoStage', s])])); ok('god', hero.god); hud.toggleSandbox(game);
+let got; hud.showTitle(id => { got = id; }, w.levels); const s = q('.screen'); ok('title fits', s.scrollHeight <= 720); d.querySelectorAll('.pick')[1].click(); ok('level chosen', got === 'telepylos' && !q('.screen'));
+hud.showPause(true, () => {}, () => log.push('left')); q('.leave').click(); ok('leave', log.at(-1) === 'left' && !q('.screen')); hud.showLoading(true); ok('loading', q('.loading')); hud.showLoading(false); ok('loading off', !q('.screen'));
+game.levelId = 'telepylos'; step(1); ok('controls back', q('.helpbox').textContent.includes('one giant') && !vis(q('.objective')) && !vis(q('.marker')));
+const t0 = performance.now(); game.levelId = 'troy'; const many = Array.from({ length: 26 }, (_, i) => ({ ...giants[0], hp: 40, alive: true, position: V(i - 13, 1, -22 - i) })); for (let i = 0; i < 600; i++) hud.update(1 / 60, { hero, giants: many, greeks: many.slice(0, 12).map(g => g), game }); const ms = (performance.now() - t0) / 600;
+window.out = (bad.length ? 'FAILED ' + bad.join(', ') : 'all passed') + `; ${ms.toFixed(3)} ms a frame`; window.__ready = true;
+</script>

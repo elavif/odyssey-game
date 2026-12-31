@@ -404,11 +404,12 @@ export function createVfx({ scene, world, events }) {
   events.on('giant:hit', e => { vfx.blood(e.point, tmp.set(hero ? e.point.x - hero.position.x : 0, 0, hero ? e.point.z - hero.position.z : 1).normalize(), clamp((e.dealt ?? 20) / 40, .25, 1.3)); if (e.crit) vfx.gold(e.point, 1); });
   events.on('giant:step', e => { if (near(e.x, e.z)) vfx.dust(e.x, e.z, e.giant?.kind === 'king' ? .5 : .3); });
   events.on('giant:impact', e => {
+    if (e.giant?.human) return;
     const p = clamp(e.power ?? .7, 0, 1); if (wetAt(e.x, e.z)) return vfx.splash(e.x, e.z, p);
     vfx.dust(e.x, e.z, p); if (p > .3) { vfx.dustRing(e.x, e.z, 1.2 + p * 1.6, p); vfx.crack(e.x, e.z, 1.5 + p * 2.2); tmp.set(e.x, groundAt(e.x, e.z) + .2, e.z); vfx.sparks(tmp, p * .5); }
   });
-  events.on('giant:downed', e => { const g = e.giant; if (!g) return; const r = g.radius || 1.5; vfx.dustRing(g.position.x, g.position.z, r * 2.2, 1); vfx.dust(g.position.x, g.position.z, 1); vfx.crack(g.position.x, g.position.z, r * 2.2, 4); });
-  events.on('giant:died', e => { const g = e.giant; if (!g) return; tmp.copy(g.position); tmp.y += (g.height || 7) * .55; vfx.wisp(tmp, g.kind === 'king'); });
+  events.on('giant:downed', e => { const g = e.giant; if (!g) return; if (g.human) return vfx.dust(g.position.x, g.position.z, .35); const r = g.radius || 1.5; vfx.dustRing(g.position.x, g.position.z, r * 2.2, 1); vfx.dust(g.position.x, g.position.z, 1); vfx.crack(g.position.x, g.position.z, r * 2.2, 4); });
+  events.on('giant:died', e => { const g = e.giant; if (!g) return; if (g.human && !g.boss) return; tmp.copy(g.position); tmp.y += (g.height || 7) * .55; vfx.wisp(tmp, g.kind === 'king' || !!g.boss); });
   events.on('hero:hit', () => { if (hero) { tmp.copy(hero.position); tmp.y += 1.2; for (let i = 0; i < 10; i++) E(DROP, tmp.x, tmp.y, tmp.z, rnd(-3, 3), rnd(0, 4), rnd(-3, 3), rnd(.25, .45), rnd(.04, .08), .02, C.blood, 1, 12, 1); } });
   events.on('hero:roll', () => { if (hero) vfx.dust(hero.position.x, hero.position.z, .28); });
   events.on('hero:drink', () => { if (hero) for (let i = 0; i < 10; i++) { const a = rnd(TAU); E(GLOW, hero.position.x + Math.sin(a) * .5, hero.position.y + rnd(.2, 1.2), hero.position.z + Math.cos(a) * .5, 0, rnd(.6, 1.4), 0, rnd(.7, 1.1), .1, .03, i % 2 ? C.wine : C.gold, .9); } });

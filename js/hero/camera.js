@@ -84,7 +84,7 @@ export function createThirdPersonCamera({ camera, world, input, events }) {
       // A giant standing between the camera and the hero: come in front of it.
       const bx = -Math.sin(cam.yaw), bz = -Math.cos(cam.yaw); let crowded = false;
       for (const g of v.giants) {
-        if (!g.alive || g.removed) continue;
+        if (!g.alive || g.removed || g.human) continue;         // people are small enough to look past
         const gx = g.position.x - pivot.x, gz = g.position.z - pivot.z, along = gx * bx + gz * bz, R = g.radius * 0.95;
         const off2 = gx * gx + gz * gz - along * along; if (along < R || off2 > R * R) continue;
         const enter = Math.max(1.7, along - Math.sqrt(R * R - off2) - 0.2); if (enter < back) { back = enter; crowded = true; }

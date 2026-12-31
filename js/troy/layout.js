@@ -94,7 +94,7 @@ export function createTroyWorld() {
   }
   for (const [x, z] of HORSE.legs) colliders.push({ type: 'circle', x, z, r: 0.55, top: BASE + 5.5 });
   const gate = { type: 'box', x: GATE.x, z: GATE.z, hx: GATE.hx, hz: GATE.hz, rot: 0, top: BASE + 7 };
-  colliders.push(gate, { type: 'circle', x: PLACES.guardFire.x, z: PLACES.guardFire.z, r: 0.8, top: BASE + 0.8 });
+  colliders.push(gate, { type: 'circle', x: GATE.winch.x, z: GATE.winch.z, r: 0.9, top: BASE + 2 }, { type: 'circle', x: PLACES.guardFire.x, z: PLACES.guardFire.z, r: 0.8, top: BASE + 0.8 });
   const world = {
     heightAt, isWalkable: inStreets, colliders, gateOpen: false, setTime() {},
     openGate() { world.gateOpen = true; gate.top = -99; },

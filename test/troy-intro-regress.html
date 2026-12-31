@@ -1,0 +1,10 @@
+<!DOCTYPE html><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js"}}</script><script type="module">
+// Compares heroModel.js with test/troy-intro-base.js (the committed version): every pose must be identical.
+import { createHeroModel as A } from '../js/hero/heroModel.js'; import { createHeroModel as B } from './troy-intro-base.js';
+const a = A(), b = B(), st = { speed: 0, moveX: 0, moveZ: 0, action: null, t: 0, weapon: 'sword', aiming: false, aimPitch: 0, draw: 0, dead: false, elapsed: 0 }; let worst = 0, n = 0;
+const step = () => { st.elapsed += 1 / 60; a.animate(st, 1 / 60); b.animate(st, 1 / 60); a.bones.forEach((x, i) => { worst = Math.max(worst, x.position.distanceTo(b.bones[i].position), x.quaternion.angleTo(b.bones[i].quaternion) > 1e-6 ? 1 : 0); }); for (const k in a.nodes) worst = Math.max(worst, a.nodes[k].position.distanceTo(b.nodes[k].position)); const P = a.cloak.P, Q = b.cloak.P; for (let i = 0; i < P.length; i++) worst = Math.max(worst, Math.abs(P[i] - Q[i])); n++; };
+for (const w of ['sword', 'spear', 'bow']) { st.weapon = w; for (const v of [0, 3, 6, 9]) { st.speed = st.moveZ = v; for (let i = 0; i < 40; i++) step(); } st.speed = st.moveZ = 0;
+  st.aiming = true; for (let i = 0; i < 30; i++) { st.draw = i / 30; step(); } st.aiming = false; st.draw = 0;
+  for (const x of ['slash1', 'slash2', 'slash3', 'hamstring', 'thrust1', 'thrust2', 'throw', 'shoot', 'roll', 'drink', 'hurt', 'pickup', 'die']) { st.action = x; for (let i = 0; i <= 30; i++) { st.t = i / 30; step(); } st.action = null; for (let i = 0; i < 10; i++) step(); } }
+window.result = { worst, n }; window.__ready = true;
+</script>

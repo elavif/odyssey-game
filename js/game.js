@@ -1,4 +1,5 @@
 import { HERO } from './core/config.js';
+import { addProgress } from './progress.js';
 import { createGiant } from './giants/giant.js';
 
 const WAVES = [
@@ -12,7 +13,7 @@ export function createGame({ scene, world, spawns, combat, events, hero }) {
   let seed = 1, waveOn = false, waveDelay = 0, spawnCursor = 0;
 
   const game = {
-    level: 1, kleos: 0, kleosNext: 100, kills: 0, wave: 0, mode: 'title', slowmo: false, spear: null, giants,
+    levelId: 'telepylos', wave: 0, mode: 'title', slowmo: false, spear: null, giants,
 
     spawn(kind, at) {
       if (giants.filter(g => g.alive).length >= MAX_GIANTS) { events.emit('ui:toast', { text: `There is room for ${MAX_GIANTS} giants at a time.` }); return null; }
@@ -75,19 +76,7 @@ export function createGame({ scene, world, spawns, combat, events, hero }) {
   }
   function openingGiants() { game.spawn('brute'); game.spawn('hurler'); }
 
-  function applyLevel() {
-    hero.maxHp = HERO.maxHp + (game.level - 1) * 12;
-    hero.maxStamina = HERO.maxStamina + (game.level - 1) * 6;
-    hero.damageMul = 1 + (game.level - 1) * 0.1;
-  }
-  events.on('giant:died', ({ giant }) => {
-    game.kills++;
-    game.kleos += giant.kleos ?? { brute: 40, hurler: 45, king: 250 }[giant.kind];
-    while (game.kleos >= game.kleosNext) {
-      game.kleos -= game.kleosNext; game.kleosNext = Math.round(game.kleosNext * 1.35); game.level++;
-      applyLevel(); hero.heal(hero.maxHp);
-      events.emit('game:level', { level: game.level });
-    }
-  });
+  addProgress(game, hero, events);
+  events.on('giant:died', ({ giant }) => { game.kills++; game.gainKleos({ brute: 40, hurler: 45, king: 250 }[giant.kind]); });
   return game;
 }

@@ -1,0 +1,9 @@
+<!DOCTYPE html><meta charset="utf-8"><title>soldierAI test</title>
+<script>
+// ?real uses the real models
+const im = { imports: { three: 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js', 'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/' } };
+if (!location.search.includes('real')) im.imports[new URL('../js/troy/soldierModel.js', location.href).href] = new URL('troy-soldierAI-stub.js', location.href).href;
+const s = document.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify(im); document.head.append(s);
+</script><pre id="out"></pre>
+<script type="module" src="troy-soldierAI-sim.js"></script>
+<script type="module" src="troy-soldierAI-look.js"></script>

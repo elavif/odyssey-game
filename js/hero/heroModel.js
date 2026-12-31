@@ -435,6 +435,12 @@ const ROLL = [0, pose(WIDE, { ...LIMP, br: [.1, 0, 0], cr: [.5, 0, 0], hr: [.3, 
   .84, pose(WIDE, { ...LIMP, br: [6.2, 0, 0], hp: [0, -.36, -.02], hr: [.35, 0, 0], cr: [.6, 0, 0], hd: [.1, 0, 0], gnd: 1 }), 1, pose(WIDE, { ...LIMP, br: [2 * PI, 0, 0], hp: [0, -.14, 0], hr: [.12, 0, 0], cr: [.25, 0, 0] })];
 const UPPER = new Set(['drink', 'hurt', 'shoot', 'pickup', 'throw']); // legs may keep walking
 
+// Troy: loops driven by distance. s.t is the phase; advance it by metres / CRAWL_STRIDE or metres / CLIMB_STEP and hands and knees do not slip.
+export const CRAWL_STRIDE = .66, CLIMB_STEP = .5, ROPE_AHEAD = .3; // the rope hangs ROPE_AHEAD in front of the root while climbing
+const LOOPS = new Set(['crawl', 'climb']), LOOP_DUTY = .62;
+/** one hand or knee: place along the travel (-.5 .. .5) and lift (0 .. 1) at phase u */
+function gait(u, out) { u -= Math.floor(u); if (u < LOOP_DUTY) { out[0] = .5 - u / LOOP_DUTY; out[1] = 0; } else { const k = (u - LOOP_DUTY) / (1 - LOOP_DUTY); out[0] = smooth(k) - .5; out[1] = sin(PI * k) ** 1.3; } return out; }
+
 // ---------------------------------------------------------------- the model
 export function createHeroModel() {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); root.name = 'Odysseus';
@@ -451,7 +457,14 @@ export function createHeroModel() {
   const STOW = { // on the back, in chest space
     spear: { p: V(-.02, .13, -.338), y: V(-.5, .86, -.05).normalize(), x: V(.86, .5, 0) }, bow: { p: V(.03, .0, -.348), y: V(.6, .8, .03).normalize(), x: V(0, 0, -1) },
   };
-  for (const k in STOW) STOW[k].q = basisQ(Q(), STOW[k].y, STOW[k].x); const SHEATH = { p: V(), q: basisQ(Q(), SCAB.y, SCAB.x) };
+  for (const k in STOW) STOW[k].q = basisQ(Q(), STOW[k].y, STOW[k].x); const STOW_LOW = { // crawling and climbing: long things lie flat along the spine
+    crawl: { spear: { p: V(.165, -.03, -.21), y: V(-.02, .949, .315).normalize(), x: V(1, 0, 0) }, bow: { p: V(.0, -.12, -.235), y: V(.22, .97, -.03).normalize(), x: V(0, 0, -1) } },
+    climb: { spear: { p: V(.12, .1, -.235), y: V(-.1, .99, .0).normalize(), x: V(1, 0, 0) }, bow: { p: V(.0, .02, -.26), y: V(.35, .93, .0).normalize(), x: V(0, 0, -1) } },
+  };
+  for (const a in STOW_LOW) for (const k in STOW_LOW[a]) STOW_LOW[a][k].q = basisQ(Q(), STOW_LOW[a][k].y, STOW_LOW[a][k].x);
+  let lowW = 0, lowKind = 'crawl'; const lowMix = { p: V(), q: Q() };
+  const stow = k => { if (lowW <= 0) return STOW[k]; const b = STOW_LOW[lowKind][k], w = smooth(lowW); lowMix.p.lerpVectors(STOW[k].p, b.p, w); lowMix.q.slerpQuaternions(STOW[k].q, b.q, w); return lowMix; };
+  const SHEATH = { p: V(), q: basisQ(Q(), SCAB.y, SCAB.x) };
 
   let weapon = 'sword', spearIn = true, first = true, prevKey = '', prevT = 0, invT = 1, invLen = .15, phase = 0, sp = 0, mvx = 0, mvz = 1, aimW = 0, drawS = 0, pitchS = 0, alert = 0, yawPrev = 0, yawRate = 0, breath = 0;
   const cur = pose(STAND), off = new Float32Array(NP), base = pose(STAND), act = pose(STAND), tmp = pose(STAND);
@@ -506,10 +519,10 @@ export function createHeroModel() {
     const g = clamp(p[F.gnd[0]], 0, 1);
     if (g > 0) { let lo = 9; const t = (P, r) => { v1.copy(P).applyQuaternion(body.quaternion); lo = min(lo, v1.y + body.position.y - r); }; t(hipP, .135); t(chP, .15); t(nkP, .1); v2.set(0, .13, 0).applyQuaternion(qHd).add(hdP); t(v2, .13); for (const s of ['L', 'R']) { t(J['e' + s], .05); t(J['g' + s], .045); t(J['k' + s], .06); const b = bones[s === 'L' ? B.footL : B.footR]; v2.set(0, -ANK, .16).applyQuaternion(b.quaternion).add(b.position); t(v2, .0); v2.set(0, -ANK, -.06).applyQuaternion(b.quaternion).add(b.position); t(v2, .0); } body.position.y -= lo * g; }
     // the scabbard swings back when he crouches and sways a little as he moves
-    const sb = bones[B.scab]; q1.setFromAxisAngle(v1.set(1, 0, 0), clamp((.92 - hipP.y) * 2.1, 0, .95) * max(0, cos(p[9])) + .07 * smooth(sp / 3) * sin(phase * 2 * PI)); sb.quaternion.multiplyQuaternions(qH, q1); sb.position.copy(SCAB.p).applyQuaternion(qH).add(hipP);
+    const sb = bones[B.scab]; q1.setFromAxisAngle(v1.set(1, 0, 0), clamp((.92 - hipP.y) * 2.1, 0, .95) * max(0, cos(p[9])) - (lowKind === 'crawl' ? .24 * lowW : 0) + .07 * smooth(sp / 3) * sin(phase * 2 * PI)); sb.quaternion.multiplyQuaternions(qH, q1); sb.position.copy(SCAB.p).applyQuaternion(qH).add(hipP);
     // weapons
     const place = (k, st, bp, bq) => { tmpP.copy(st.p).applyQuaternion(bq).add(bp); tmpQ.multiplyQuaternions(bq, st.q); if (W[k] <= 0) { nodes[k].position.copy(tmpP); nodes[k].quaternion.copy(tmpQ); } else { if (k === 'spear') { v1.set(0, -p[F.grip[0]], 0).applyQuaternion(wpQ.R).add(J.gR); } else v1.copy(k === 'bow' ? J.gL : J.gR); weaponAt(k, nodes[k], v1, k === 'bow' ? wpQ.L : wpQ.R, tmpP, tmpQ); } };
-    place('sword', SHEATH, sb.position, sb.quaternion); place('spear', STOW.spear, chP, qC); place('bow', STOW.bow, chP, qC); spear.visible = spearIn;
+    place('sword', SHEATH, sb.position, sb.quaternion); place('spear', stow('spear'), chP, qC); place('bow', stow('bow'), chP, qC); spear.visible = spearIn;
     if (arrow.visible) { arrow.position.copy(nock); arrow.quaternion.setFromUnitVectors(v1.set(0, 1, 0), bz2); }
     if (skin.visible) { const s = weapon === 'bow' ? 'R' : 'L'; skin.position.copy(J['g' + s]); skin.quaternion.copy(wpQ[s]); }
     if (weapon === 'sword') { blade0.set(0, SWORD_BASE, 0); blade1.set(0, SWORD_TIP, 0); muzzle.copy(blade1); } else if (weapon === 'spear') { blade0.set(0, .85, 0); blade1.set(0, SPEAR_TIP, 0); muzzle.copy(blade1); } else { blade0.set(0, -.75, 0); blade1.set(0, .75, 0); }
@@ -537,14 +550,15 @@ export function createHeroModel() {
   function animate(s, dt) {
     dt = max(0, dt || 0); if (s.weapon && s.weapon !== weapon) setWeapon(s.weapon);
     const el = s.elapsed || 0, action = s.dead ? 'die' : s.action || null, t = s.dead && s.action !== 'die' ? 1 : clamp(s.t || 0, 0, 1);
-    for (const k in W) { const to = k === weapon ? 1 : 0; W[k] = first ? to : clamp(W[k] + Math.sign(to - W[k]) * dt / .2, 0, 1); }
+    const loop = LOOPS.has(action); if (loop) { lowKind = action; lowW = first ? 1 : min(1, lowW + dt / .35); } else if (lowW > 0) lowW = max(0, lowW - dt / .35);
+    for (const k in W) { const to = k === weapon && !loop ? 1 : 0; W[k] = first ? to : clamp(W[k] + Math.sign(to - W[k]) * dt / .2, 0, 1); }
     // speeds
     let mx = s.moveX || 0, mz = s.moveZ || 0, m = hypot(mx, mz); const speed = s.speed ?? m; if (m > .05) { mx /= m; mz /= m; mvx = damp(mvx, mx, 14, dt); mvz = damp(mvz, mz, 14, dt); } else if (speed > .05) { mvx = damp(mvx, 0, 14, dt); mvz = damp(mvz, 1, 14, dt); }
     const ml = hypot(mvx, mvz) || 1; mx = mvx / ml; mz = mvz / ml; sp = first ? speed : damp(sp, speed, 14, dt); const moving = smooth(sp / 1.1), run = smooth((sp - 2.6) / 2.6), spr = smooth((sp - 6.4) / 2.2);
     const yw = root.rotation.y; if (dt > 0) yawRate = damp(yawRate, first ? 0 : clamp(wrapAngle(yw - yawPrev) / dt, -8, 8), 8, dt); yawPrev = yw;
     const aim = (s.aiming || s.draw > 0) && !action && weapon !== 'sword' && (weapon !== 'spear' || spearIn); aimW = damp(aimW, aim ? 1 : 0, aim ? 16 : 9, dt); if (first) aimW = aim ? 1 : 0;
     drawS = aim ? damp(drawS, s.draw || 0, 30, dt) : drawS; pitchS = damp(pitchS, s.aimPitch || 0, 20, dt); breath += dt * (1.5 + run * 2);
-    const fight = aim || (action && !['drink', 'pickup', 'die', 'roll'].includes(action)); alert = fight ? 5 : max(0, alert - dt); const al = smooth(alert / .7), armed = weapon !== 'spear' || spearIn, gw = weapon === 'spear' && !spearIn ? 'sword' : weapon;
+    const fight = aim || (action && !loop && !['drink', 'pickup', 'die', 'roll'].includes(action)); alert = fight ? 5 : max(0, alert - dt); const al = smooth(alert / .7), armed = weapon !== 'spear' || spearIn, gw = weapon === 'spear' && !spearIn ? 'sword' : weapon;
     // standing
     const br = sin(breath), br2 = sin(breath - .6), p = base; p.set(RELAX[gw]); mixTo(p, GUARD[gw], al); if (!armed) { p[F.rd[0]] = .1; p[F.rd[0] + 1] = .5; p[F.rd[0] + 2] = .9; }
     p[12] += .018 * br; p[31] += .009 * br; p[43] += .008 * br2; p[7] += .004 * br - al * .008 * sin(breath * 1.7); p[15] += .02 * sin(el * .5) - .01 * br; p[16] += .13 * sin(el * .37) * (1 - al) * (1 - aimW);
@@ -586,6 +600,7 @@ export function createHeroModel() {
       const a = act, legs = UPPER.has(action) ? moving : 0; let lowKeep = legs;
       if (A_[action]) { sample(A_[action], t, a); if (action === 'throw') { const k = 1 - smooth((t - .3) / .4); pitchHands(a, pitchS * k); a[12] -= pitchS * .35 * k; a[15] = -pitchS * .6 * k; } }
       else if (action === 'roll') sample(ROLL, t, a);
+      else if (action === 'crawl') crawlPose(t, a, el); else if (action === 'climb') climbPose(t, a, el);
       else if (action === 'die') { sample(DIE, t, a); alert = 0; }
       else if (action === 'shoot') { // string snaps forward, bow arm holds, hand springs back
         a.set(p); if (weapon === 'bow') {
@@ -607,12 +622,31 @@ export function createHeroModel() {
       p.set(a);
     }
     // blend: keep the difference at a change of action and let it die away
-    const key = (action || (aim ? 'aim' : 'free')) + weapon + (armed ? '' : '-'), again = action && t < prevT - .2;
-    if (first) { off.fill(0); invT = 1; } else if (key !== prevKey || again) { for (let i = 0; i < NP; i++) off[i] = cur[i] - p[i]; for (let i = 3; i < 6; i++) off[i] = wrapAngle(off[i]); invT = 0; invLen = !action ? .24 : action === 'die' ? .16 : action === 'hurt' || action === 'shoot' || action === 'roll' ? .07 : action === 'drink' || action === 'pickup' ? .16 : .1; if (aim) invLen = .16; }
+    const key = (action || (aim ? 'aim' : 'free')) + weapon + (armed ? '' : '-'), again = action && !loop && t < prevT - .2;
+    if (first) { off.fill(0); invT = 1; } else if (key !== prevKey || again) { for (let i = 0; i < NP; i++) off[i] = cur[i] - p[i]; for (let i = 3; i < 6; i++) off[i] = wrapAngle(off[i]); invT = 0; invLen = !action ? .24 : loop ? .4 : action === 'die' ? .16 : action === 'hurt' || action === 'shoot' || action === 'roll' ? .07 : action === 'drink' || action === 'pickup' ? .16 : .1; if (aim) invLen = .16; }
     prevKey = key; prevT = action ? t : 0; if (invT < 1) invT = min(1, invT + dt / invLen); const k = 1 - smooth(invT);
     for (let i = 0; i < NP; i++) cur[i] = p[i] + off[i] * k;
     arrow.visible = weapon === 'bow' && aim && aimW > .35 && W.bow > .6;
     solve(cur, dt); first = false;
+  }
+  const gt = [0, 0];
+  /** hands and knees. Hands and knees are placed on the floor first; the pelvis then rides on the thighs. */
+  function crawlPose(u, a, el) {
+    a.set(STAND); a[54] = a[57] = a[58] = a[59] = 0; const travel = CRAWL_STRIDE * LOOP_DUTY, z0 = -.2, br = sin(breath), k = [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < 2; i++) { gait(u + i * .5, gt); k[i * 3] = gt[0] * travel; k[i * 3 + 1] = .08 + gt[1] * .035; k[i * 3 + 2] = k[i * 3 + 1] + sqrt(TH * TH - k[i * 3] ** 2); }
+    const ph = 1.3, roll = Math.asin(clamp((k[2] - k[5]) / .2 / sin(ph), -.4, .4)), sway = .012 * sin(2 * PI * u);
+    put(a, 'hp', sway, (k[2] + k[5]) / 2 + .007 - .98, z0 + .024); put(a, 'hr', ph, roll, 0); put(a, 'cr', 1.25 + .022 * br, -roll * .7, .05 * sin(2 * PI * u)); put(a, 'hd', .3 + .02 * br, .1 * sin(el * .45) - .06 * sin(2 * PI * u), 0);
+    for (let i = 0; i < 2; i++) { const sx = i ? -1 : 1, ky = k[i * 3 + 1], ay = .182 + (ky - .08) * .5; put(a, i ? 'fr' : 'fl', sx * .115, ay - .139, z0 + k[i * 3] - sqrt(SN * SN - (ay - ky) ** 2) - .256, 0, 1.75, .02); }
+    eul(qH, a, 'hr'); eul(qC, a, 'cr'); qS.slerpQuaternions(qH, qC, .5); vec(hipP, a, 'hp'); hipP.y += .98; CC.set(0, .14, 0).applyQuaternion(qH).add(hipP); CC.add(v1.set(0, .16, 0).applyQuaternion(qS)); CC.add(v1.set(0, SY, 0).applyQuaternion(qC));
+    for (let i = 0; i < 2; i++) { const sx = i ? -1 : 1; gait(u + .54 + i * .5, gt); put(a, i ? 'rp' : 'lp', sx * .2 - CC.x, .05 + gt[1] * .07 - CC.y, .04 + gt[0] * travel); put(a, i ? 'ro' : 'lo', sx * .7, .1, -1); put(a, i ? 'rd' : 'ld', -sx * .25, 0, 1); put(a, i ? 'ru' : 'lu', 1, 0, 0); }
+  }
+  /** down a rope hand under hand; the feet hold the rope between them */
+  function climbPose(u, a, el) {
+    a.set(STAND); a[54] = a[57] = a[58] = a[59] = 0; const travel = CLIMB_STEP * LOOP_DUTY, c = cos(2 * PI * (u - .1)), br = sin(breath), slip = .5 - .5 * cos(4 * PI * u);
+    put(a, 'hp', .012 * c, .76 - .98 + .012 * slip, -.03); put(a, 'hr', .12, .06 * c, .03 * c); put(a, 'cr', .1 + .012 * br, -.12 * c, -.05 * c); put(a, 'hd', .22, .35 * sin(el * .4), 0);
+    for (let i = 0; i < 2; i++) { const sx = i ? -1 : 1; put(a, i ? 'fr' : 'fl', sx * .062, .02 + .02 * slip, ROPE_AHEAD - .1 - i * .02, sx * .1, .45, .5); }
+    eul(qH, a, 'hr'); eul(qC, a, 'cr'); qS.slerpQuaternions(qH, qC, .5); vec(hipP, a, 'hp'); hipP.y += .98; CC.set(0, .14, 0).applyQuaternion(qH).add(hipP); CC.add(v1.set(0, .16, 0).applyQuaternion(qS)); CC.add(v1.set(0, SY, 0).applyQuaternion(qC));
+    for (let i = 0; i < 2; i++) { const sx = i ? -1 : 1; gait(u + i * .5, gt); put(a, i ? 'rp' : 'lp', sx * (.012 + .05 * gt[1]) - CC.x, 1.6 - gt[0] * travel - CC.y, ROPE_AHEAD - .05 * gt[1] - CC.z); put(a, i ? 'ro' : 'lo', sx * .8, -1, -.1); put(a, i ? 'rd' : 'ld', 0, 1, .05); put(a, i ? 'ru' : 'lu', 0, 0, 1); }
   }
   function pitchHands(q, P) { const c = cos(P), s = sin(P); for (const i of [30, 36, 42]) { const y = q[i + 1] - (i === 36 ? 0 : .1), z = q[i + 2]; q[i + 1] = y * c + z * s + (i === 36 ? 0 : .1); q[i + 2] = z * c - y * s; } }
   function mirrorArm(q) { for (let i = 0; i < 12; i++) q[30 + i] = q[42 + i] * (i % 3 || i === 9 ? 1 : -1); q[39] = q[51]; q[40] = -q[52]; q[41] = -q[53]; for (const i of [13, 14, 16, 17]) q[i] = -q[i]; }

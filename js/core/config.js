@@ -62,10 +62,10 @@ export const HUMAN_ACTIONS = {
   crawl:  { time: 1.8 }, climb: { time: 1.5 },                                 // loops: t is the cycle phase
 };
 export const SOLDIERS = { // damageMul applies to HUMAN_ACTIONS damage
-  spearman:  { name: 'Trojan spearman', hp: 78, poise: 34, walk: 1.7, run: 4.6, damageMul: 1, kleos: 9, actions: ['thrust', 'bash'], shield: true },
-  swordsman: { name: 'Trojan swordsman', hp: 64, poise: 26, walk: 1.9, run: 5.2, damageMul: 1, kleos: 8, actions: ['slash', 'slash', 'heavy'], shield: true },
-  archer:    { name: 'Trojan archer', hp: 46, poise: 18, walk: 1.8, run: 4.8, damageMul: 1, kleos: 9, actions: ['shoot', 'slash'], shield: false },
+  spearman:  { name: 'Trojan spearman', hp: 78, poise: 34, walk: 1.7, run: 4.6, damageMul: 1.3, kleos: 9, actions: ['thrust', 'bash'], shield: true },
+  swordsman: { name: 'Trojan swordsman', hp: 64, poise: 26, walk: 1.9, run: 5.2, damageMul: 1.3, kleos: 8, actions: ['slash', 'slash', 'heavy'], shield: true },
+  archer:    { name: 'Trojan archer', hp: 46, poise: 18, walk: 1.8, run: 4.8, damageMul: 1.3, kleos: 9, actions: ['shoot', 'slash'], shield: false },
   captain:   { name: 'Trojan captain', hp: 190, poise: 80, walk: 1.8, run: 4.9, damageMul: 1.25, kleos: 30, actions: ['thrust', 'heavy', 'bash'], shield: true },
-  deiphobus: { name: 'Deiphobus, prince of Troy', hp: 760, poise: 170, walk: 2.0, run: 5.6, damageMul: 1.5, kleos: 200, actions: ['slash', 'heavy', 'thrust', 'bash'], shield: true, boss: true },
+  deiphobus: { name: 'Deiphobus, prince of Troy', hp: 850, poise: 170, walk: 2.0, run: 5.6, damageMul: 1.3, kleos: 200, actions: ['slash', 'heavy', 'thrust', 'bash'], shield: true, boss: true },
   menelaus:  { name: 'Menelaus', hp: 600, poise: 150, walk: 2.0, run: 5.6, damageMul: 1.3, kleos: 0, actions: ['thrust', 'slash', 'heavy'], shield: true },
 };

@@ -1,0 +1,35 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../css/style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script></head><body><canvas id="view"></canvas><div id="ui"></div>
+<script type="module">
+// ?s=screen&bg=dark|bright
+import * as THREE from 'three'; import { createEvents } from '../js/core/events.js'; import { createHud } from '../js/ui/hud.js'; import { SOLDIERS } from '../js/core/config.js';
+const V = (x, y, z) => new THREE.Vector3(x, y, z), P = new URLSearchParams(location.search), q = P.get('s') || 'fight';
+document.getElementById('view').style.background = P.get('bg') === 'bright' ? 'linear-gradient(#ffe9c0,#ffd08a 45%,#fff3da 60%,#f3c88a)' : 'linear-gradient(#0a1226,#16203c 45%,#3a2420 55%,#0b0c14)';
+const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, .1, 500); camera.position.set(0, 3.4, -14); camera.lookAt(0, 2, -30); camera.updateMatrixWorld();
+const events = createEvents(), log = window.log = []; for (const n of ['ui:sensitivity', 'ui:volume', 'ui:mute', 'ui:sandbox']) events.on(n, p => log.push([n, p]));
+const hero = { position: V(0, 1, -18), hp: 72, maxHp: 100, stamina: 61, maxStamina: 100, weapon: 'sword', arrows: 31, maxArrows: 40, wine: 3, spearInHand: true, aiming: false, draw: 0, alive: true, god: false, infiniteArrows: false, lockTarget: null };
+let id = 0; const mk = (role, x, z, hp = 1, poise = 1, extra) => { const k = SOLDIERS[role]; return { id: id++, kind: role, role, human: true, faction: 'trojan', boss: !!k.boss, name: k.name, position: V(x, 1, z), height: 1.85, radius: .42, hp: k.hp * hp, maxHp: k.hp, poise: k.poise * poise, maxPoise: k.poise, alive: true, downed: false, removed: false, action: null, state: 'fight', hitSpheres: [{ part: 'torso', center: V(x, 2.2, z), r: .4 }, { part: 'head', center: V(x, 2.7, z), r: .18 }], ...extra }; };
+const giants = [mk('spearman', -2.4, -21, .6, .4), mk('swordsman', 1.5, -22.5, .9, .8), mk('captain', 4.5, -25), mk('archer', -4, -36), mk('spearman', 12, -30, .5), mk('swordsman', 3, -16.2, 1, 1, { position: V(9, 1, -12) }), mk('archer', -5, -23, 1, 1, { action: 'sleep', state: 'sleep' })];
+const greeks = [mk('spearman', -4.5, -28), mk('swordsman', 2, -33), mk('spearman', 14, -32), mk('spearman', -1, -20), mk('menelaus', -3, -24)]; for (const g of greeks) { g.faction = 'greek'; g.boss = false; }
+const game = { levelId: 'troy', level: 2, kleos: 45, kleosNext: 120, kills: 3, wave: 0, mode: 'play', slowmo: false, spear: null, calls: [], sandbox: { aiFrozen: false, toggleGod() { hero.god = !hero.god; }, toggleArrows() { hero.infiniteArrows = !hero.infiniteArrows; }, toggleAI() { this.aiFrozen = !this.aiFrozen; }, toggleSlowmo() { game.slowmo = !game.slowmo; } } };
+for (const n of ['spawn', 'spawnGreek', 'spawnVillagers', 'clearEnemies', 'heal', 'gotoStage']) game.sandbox[n] = (...a) => game.calls.push([n, ...a]);
+const hud = createHud({ root: document.getElementById('ui'), camera, events }), step = (n = 1) => { for (let i = 0; i < n; i++) hud.update(1 / 60, { hero, giants, greeks, game }); };
+const levels = [{ id: 'troy', ready: true }, { id: 'telepylos', ready: true }];
+Object.assign(window, { hud, hero, giants, greeks, game, events, step, levels, V, THREE, camera });
+step(); const hit = (g, dealt, crit) => events.emit('giant:hit', { giant: g, part: 'torso', point: V(g.position.x, 2.4, g.position.z), dealt, crit });
+const story = () => { hud.setObjective({ title: 'Open the Scaean Gate', detail: 'The Greek army waits outside, south of the main square.', progress: .4 }); hud.setMarker(V(0, 1, -40)); hud.subtitle({ who: 'Menelaus', text: 'Stay close to me, Odysseus. The gate is at the end of this street, and our friends are waiting outside it.', time: 6 }); };
+if (q === 'fight') { story(); hero.lockTarget = giants[1]; hit(giants[0], 25, false); hit(giants[1], 41, true); events.emit('giant:attack', { giant: giants[5], action: 'slash' }); step(8); }
+if (q === 'boss') { hero.lockTarget = null; giants.push(mk('deiphobus', 1, -24, .7, .5)); hit(giants.at(-1), 30, false); hud.setObjective({ title: 'Defeat Prince Deiphobus', detail: 'Menelaus fights beside you.' }); hud.setMarker(V(-30, 1, 20)); hud.subtitle({ who: 'Deiphobus', text: 'You came in like thieves in the night.' }); step(10); }
+if (q === 'prompt') { hud.setObjective({ title: 'Open the Scaean Gate', detail: 'Hold E at the winch, the wheel that pulls the gate.', progress: null }); hud.showPrompt({ key: 'E', text: 'Hold to turn the winch', progress: .62 }); hud.setMarker(V(0, 1, -17)); step(4); }
+if (q === 'intro') { hud.setMode('intro'); hud.setObjective({ title: 'Crawl to the hatch', detail: 'Follow the men in front of you.' }); hud.subtitle({ who: 'Menelaus', text: 'Quietly now. One man at a time.' }); hud.showPrompt({ key: 'W', text: 'Crawl' }); step(); }
+if (q === 'fade') { story(); hud.fade(1, 0); step(); hud.fade(.6, 0); }
+if (q === 'title') { game.mode = 'title'; hud.showTitle(l => { log.push(['begin', l]); game.mode = 'play'; }, levels); step(); }
+if (q === 'titleold') { game.mode = 'title'; hud.showTitle(l => log.push(['begin', l])); step(); }
+if (q === 'loading') hud.showLoading(true, 'Building the city of Troy'), step();
+if (q === 'death') { game.mode = 'dead'; step(); hud.showDeath(() => log.push('again'), () => log.push('leave')); }
+if (q === 'pause') { game.mode = 'pause'; story(); hud.showPause(true, () => log.push('resume'), () => log.push('leave')); step(); }
+if (q === 'victory') { game.mode = 'pause'; step(); hud.showVictory({ title: 'Troy has fallen', text: 'Deiphobus is defeated, and the long war is over. Menelaus goes to find Helen, and Odysseus can think of home at last.', stats: [['Trojan soldiers brought down', 34], ['Greeks still standing', 11], ['Time', '14 min 20 s']], onContinue: () => log.push('continue'), onLeave: () => log.push('leave') }); }
+if (q === 'sandbox') { hud.toggleSandbox(game); step(); }
+if (q === 'help') { giants.length = 0; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyH' })); step(2); }
+window.__ready = true;
+</script></body></html>

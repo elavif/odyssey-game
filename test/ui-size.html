@@ -1,4 +1,4 @@
 <!DOCTYPE html><meta charset="utf-8"><body style="margin:0;background:#888"><script>
 const q = new URLSearchParams(location.search), w = +q.get('w'), h = +q.get('h'), k = Math.min(1280 / w, 1), f = document.createElement('iframe');
-f.style.cssText = `border:0;width:${w}px;height:${h}px;transform:scale(${k});transform-origin:0 0`; f.src = 'ui.html?s=' + q.get('s'); document.body.append(f); f.onload = () => { const t = setInterval(() => { if (f.contentWindow.__ready) { clearInterval(t); window.__ready = true; } }, 50); };
+f.style.cssText = `border:0;width:${w}px;height:${h}px;transform:scale(${k});transform-origin:0 0`; f.src = (q.get('p') || 'ui') + '.html?s=' + q.get('s') + '&bg=' + q.get('bg'); document.body.append(f); f.onload = () => { const t = setInterval(() => { if (f.contentWindow.__ready) { clearInterval(t); window.__ready = true; } }, 50); };
 </script>

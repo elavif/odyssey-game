@@ -1,0 +1,34 @@
+<!DOCTYPE html><meta charset="utf-8"><body><script type="module">
+import { createAudio } from '../js/ui/audio.js'; import { createEvents } from '../js/core/events.js';
+const camera = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 4, 8, 1] } }, P = (x = 0, z = 0) => ({ x, y: 3, z }), G = (kind, x = 4, z = -4) => ({ id: kind + x, kind, height: 7, alive: true, position: P(x, z) });
+
+const S = (id, x = 2, z = 2, o) => ({ id, human: true, alive: true, height: 1.85, position: { x, y: 1, z }, ...o }), s1 = S(1), s2 = S(2, -3, 0), old = S(5);
+const T = { shield: ['clash', { x: 1, y: 2, z: 3, kind: 'shield' }], flesh: ['clash', { x: 1, y: 2, z: 3, kind: 'flesh' }], miss: ['clash', { x: 1, y: 2, z: 3, kind: 'miss' }], shout: ['soldier:shout', { soldier: s1 }], shoutFar: ['soldier:shout', { soldier: S(3, 0, -30) }], arrow: ['soldier:arrow', { soldier: s1 }], gdied: ['greek:died', { soldier: s2 }],
+  hit: ['giant:hit', { giant: s1, part: 'torso', point: P(), weapon: 'sword', attack: 'slash1', dealt: 16 }], crit: ['giant:hit', { giant: s1, part: 'head', point: P(), weapon: 'spear', attack: 'throw', crit: true, dealt: 50 }], blocked: ['giant:hit', { giant: s1, part: 'torso', point: P(), weapon: 'sword', attack: 'slash1', dealt: 0 }],
+  effort: ['giant:attack', { giant: s1, action: 'heavy' }], roarH: ['giant:roar', { giant: s1 }], blow: ['giant:impact', { giant: s1, action: 'heavy', x: 1, z: 2 }], downed: ['giant:downed', { giant: s1 }], tdied: ['giant:died', { giant: s1 }],
+  scream: ['villager:scream', { villager: s1 }], screamOld: ['villager:scream', { villager: S(3) }], safe: ['villager:safe', { villager: s1 }], alarm: ['troy:alarm', {}], gate: ['troy:gate', {}], whisper: ['intro:whisper', {}], creak1: ['intro:creak', { power: 1 }], creak0: ['intro:creak', { power: .2 }], hatch: ['intro:hatch', {}], land: ['intro:land', {}] };
+const troy = { levelId: 'troy' };
+async function render(fn, sec = 4) {
+  const c = new OfflineAudioContext(2, 44100 * sec, 44100), e = createEvents(), a = createAudio({ events: e, camera, context: c, lookahead: sec }); e.emit('ui:volume', { value: 1 }); fn(e, a); const v = a.voiceCount;
+  const o = await c.startRendering(); let pk = 0, s = 0, nan = 0, L = 0, R = 0, endT = 0; for (let ch = 0; ch < 2; ch++) { const d = o.getChannelData(ch); for (let i = 0; i < d.length; i++) { const x = d[i]; if (!Number.isFinite(x)) nan++; const m = Math.abs(x); if (m > pk) pk = m; if (m > .01) endT = Math.max(endT, i / 44100); s += x * x; ch ? R += x * x : L += x * x; } }
+  // brightness: zero-crossing rate of the left channel over its loud part
+  const d = o.getChannelData(0); let z = 0, n = 0; for (let i = 1; i < d.length; i++) if (Math.abs(d[i]) > .003) { n++; if (d[i] * d[i - 1] < 0) z++; }
+  return { pk: +pk.toFixed(3), rms: +Math.sqrt(s / d.length / 2).toFixed(4), nan, end: +endT.toFixed(2), RtoL: +(R / L).toFixed(2), zcHz: Math.round(z / n * 22050), v };
+}
+const out = {}; for (const n in T) out[n] = await render(e => e.emit(...T[n]));
+out.gate = await render(e => e.emit('troy:gate', {}), 7); out.alarm = await render(e => e.emit('troy:alarm', {}), 8);
+const bed = (f, sec = 8) => render((e, a) => { a.startBeds(); f(e); a.update(1, { hero: { alive: true }, giants: [], greeks: [], game: troy }); }, sec);
+out.bedInside = await bed(e => { e.emit('troy:stage', { stage: 0 }); e.emit('ui:inside', { on: true }); });
+out.bedNight = await bed(e => e.emit('troy:stage', { stage: 0 })); out.bedStage1 = await bed(e => e.emit('troy:stage', { stage: 1 })); out.bedStage2 = await bed(e => e.emit('troy:stage', { stage: 2 }));
+// a crowd: 26 soldiers all doing everything at once
+const caps = []; out.crowd = await render((e, a) => { a.startBeds(); e.emit('troy:stage', { stage: 2 }); a.update(.1, { hero: { alive: true }, giants: [], greeks: [], game: troy }); const all = Array.from({ length: 26 }, (_, i) => S(i + 1, (i - 13) * 1.5, 2 - i)); for (const n in T) e.emit(...T[n]);
+  for (const g of all) { e.emit('giant:aggro', { giant: g }); e.emit('soldier:shout', { soldier: g }); e.emit('clash', { x: g.position.x, y: 2, z: g.position.z, kind: 'shield' }); e.emit('giant:attack', { giant: g, action: 'thrust' }); e.emit('giant:died', { giant: g }); g.position.x += 1.4; }
+  a.update(.5, { hero: { alive: true }, giants: all, greeks: [], game: troy }); for (const g of all) g.position.x += 1.4; a.update(.5, { hero: { alive: true }, giants: all, greeks: [], game: troy }); caps.push(...['mouths', 'clash', 'steps', 'falls'].map(n => n + ' ' + a.count(n)), 'all ' + a.voiceCount); }, 4);
+{ // four seconds of battle, sounds arriving over time: the limits must hold, and a near shout must win over far ones
+  const c = new OfflineAudioContext(2, 44100 * 4, 44100), e = createEvents(), a = createAudio({ events: e, camera, context: c }), all = Array.from({ length: 26 }, (_, i) => S(i + 1, i - 13, -i)), top = {}; let near = 0;
+  for (let k = 1; k < 78; k++) c.suspend(k * .05).then(() => { const t0 = performance.now(); for (const g of all) if (Math.random() < .5) { e.emit('clash', { x: g.position.x, y: 2, z: g.position.z, kind: 'shield' }); e.emit(['soldier:shout', 'soldier:arrow', 'greek:died', 'greek:hit'][k % 4], { soldier: g }); g.position.x += g.position.x > 0 ? -.7 : .7; }
+    if (k === 60) { e.emit('soldier:shout', { soldier: S(99, 0, 6) }); near = 1; } a.update(.05, { hero: { alive: true }, giants: all, greeks: [], game: troy }); for (const n of ['mouths', 'clash', 'steps', 'falls']) top[n] = Math.max(top[n] || 0, a.count(n)); top.all = Math.max(top.all || 0, a.voiceCount); if (k > 1) top.ms = Math.max(top.ms || 0, performance.now() - t0); c.resume(); });
+  const o = await c.startRendering(), d = o.getChannelData(0); let pk = 0; for (const x of d) pk = Math.max(pk, Number.isFinite(x) ? Math.abs(x) : 99); top.pk = pk; caps.push('over time ' + JSON.stringify(top)); }
+window.caps = caps.join(', ');
+window.out = out; window.report = Object.entries(out).map(([n, o]) => n.padEnd(11) + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(' ') + (o.nan || o.pk < .02 || o.pk > 1 ? '  <<< BAD' : '')).join('\n'); window.__ready = true;
+</script>
