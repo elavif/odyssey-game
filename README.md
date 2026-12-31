@@ -5,7 +5,9 @@ of the Laestrygonians, where you fight giants with a sword, a spear and a bow.
 
 ## Play
 
-You need [Node.js](https://nodejs.org) and an internet connection (three.js loads from a CDN). There is nothing to install.
+Play it in your browser: https://elavif.github.io/odyssey-game/ (a computer with a keyboard and mouse is needed).
+
+To run it on your own computer you need [Node.js](https://nodejs.org) and an internet connection (three.js loads from a CDN). There is nothing to install.
 
 ```bash
 node tools/serve.mjs
