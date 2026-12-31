@@ -1,0 +1,27 @@
+<!DOCTYPE html><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<body style="margin:0;background:#222;overflow:hidden"><script type="module">
+// Contact sheet. ?a=slash1&w=sword&ts=0,.2,.4&views=front,side,cam  or ?a=run&speed=6.2  or ?a=idle  ; mx,mz direction; pitch; draw; zoom; y (aim height)
+import * as T from 'three'; import { createHeroModel } from '../js/hero/heroModel.js'; import { WEAPONS, HERO } from '../js/core/config.js';
+const q = new URLSearchParams(location.search), g = (k, d) => q.has(k) ? q.get(k) : d, n = (k, d) => +g(k, d);
+const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(1280, 800); r.shadowMap.enabled = true; r.autoClear = false; r.toneMapping = T.ACESFilmicToneMapping; document.body.append(r.domElement);
+const s = new T.Scene(); s.background = new T.Color(0x9a8fa8); s.add(new T.HemisphereLight(0xb9b4e8, 0x8a6a4c, 1.6));
+const sun = new T.DirectionalLight(0xffc488, 3.2); sun.position.set(-4, 5, n('sunz', 2)); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); s.add(sun, sun.target);
+const gr = new T.Mesh(new T.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: 0xc9a77c })); gr.receiveShadow = true; s.add(gr); const grid = new T.GridHelper(400, 800, 0x776655, 0xa98a66); grid.position.y = .002; s.add(grid);
+const m = createHeroModel(); s.add(m.root); window.m = m; window.T = T;
+const a = g('a', 'idle'), w = g('w', 'sword'), views = g('views', 'front,side,cam').split(','), act = !['idle', 'run', 'aim', 'guard'].includes(a), speed = n('speed', 0), mx = n('mx', 0), mz = n('mz', 1);
+const time = WEAPONS.sword.attacks[a]?.time || WEAPONS.spear.attacks[a]?.time || { roll: HERO.roll.time, throw: .5, shoot: .32, drink: 1.1, hurt: .4, die: 1.6, pickup: .7 }[a] || 1;
+const ts = g('ts', '0.05,.2,.35,.45,.55,.7,.9').split(',').map(Number), st = { speed: 0, moveX: 0, moveZ: 0, action: null, t: 0, weapon: w, aiming: false, aimPitch: 0, draw: 0, dead: false, elapsed: 0 }; window.st = st;
+const step = dt => { st.elapsed += dt; m.root.position.x += st.moveX * dt; m.root.position.z += st.moveZ * dt; if (st.lunge) m.root.position.z += st.lunge * dt; m.animate(st, dt); }; window.step = step; const D = 1 / 60;
+if (g('noSpear', '')) m.setSpearInHand(false); m.setWeapon(w);
+for (let i = 0; i < 90; i++) step(D); const v = speed; const setMove = () => { const l = Math.hypot(mx, mz); st.speed = v; st.moveX = mx / l * v; st.moveZ = mz / l * v; };
+if (v) { setMove(); for (let i = 0; i < 90; i++) step(D); }
+if (a === 'aim' || a === 'throw' || a === 'shoot' || q.has('draw')) { st.aiming = true; st.aimPitch = n('pitch', 0); for (let i = 0; i < 40; i++) { st.draw = Math.min(n('draw', 1), i / 25); step(D); } }
+if (a === 'guard') { st.action = 'hurt'; step(D); st.action = null; for (let i = 0; i < 30; i++) step(D); }
+const cam = new T.PerspectiveCamera(30, 1, .1, 200), draw = (c, row, cols) => { const W = 1280 / cols, H = 800 / views.length, x = c * W, y = 800 - (row + 1) * H; r.setViewport(x, y, W, H); r.setScissor(x, y, W, H); r.setScissorTest(true); cam.aspect = W / H; const p = m.root.position, z = n('zoom', 1), Y = n('y', 1.05), d = 5.2 / z * Math.max(1, .75 / cam.aspect);
+  const V = { front: [.0, .1, 1], side: [-1, .08, .0], left: [1, .08, 0], cam: [-.28, .33, -1], back: [0, .1, -1], q: [-.7, .15, .8], top: [0, 1, -.02] }[views[row]]; cam.position.set(p.x + V[0] * d, Y + V[1] * d, p.z + V[2] * d); cam.lookAt(p.x, Y, p.z); cam.updateProjectionMatrix(); sun.position.set(p.x - 4, 5, p.z + n('sunz', 2)); sun.target.position.copy(p); r.clear(); r.render(s, cam); window.calls = r.info.render.calls; };
+window.minY = () => { let lo = 9; const p = new T.Vector3(); m.root.updateMatrixWorld(true); for (const k of m.skinned) { k.skeleton.update(); for (let i = 0; i < k.geometry.attributes.position.count; i += 2) { k.getVertexPosition(i, p); p.applyMatrix4(k.matrixWorld); if (p.y < lo) lo = p.y; } } return +lo.toFixed(3); };
+if (act) { st.draw = 0; st.aiming = false; if (a !== 'shoot' && a !== 'throw' && a !== 'hurt' && a !== 'drink') st.speed = st.moveX = st.moveZ = 0; } window.log = [];
+let t = 0, c = 0; if (act) { st.action = a; for (const tt of ts) { while (t < tt - 1e-6) { const d = Math.min(D / 2, (tt - t) * time); t += d / time; st.t = t; if (a === 'throw' && t > .4) m.setSpearInHand(false); step(d); } st.t = tt; step(0); const b0 = new T.Vector3(), b1 = new T.Vector3(); m.getBlade(b0, b1); b1.sub(m.root.position); log.push([tt, 'min', minY(), 'tip', ...b1.toArray().map(e => +e.toFixed(2)), 'bearing', Math.round(Math.atan2(b1.x, b1.z) * 57.3)]); views.forEach((_, i) => draw(c, i, ts.length)); c++; } }
+else { const N = n('n', a === 'run' ? 8 : 1); for (; c < N; c++) { log.push(minY()); views.forEach((_, i) => draw(c, i, N)); for (let i = 0; i < n('skip', 4); i++) step(D); } }
+window.__ready = true;
+</script>

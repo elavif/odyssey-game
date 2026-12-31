@@ -1,0 +1,33 @@
+<!DOCTYPE html><meta charset="utf-8"><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<body style="margin:0;background:#000"><script type="module">
+import * as THREE from 'three'; import { createProps } from '../js/world/props.js'; import * as phys from '../js/core/physics.js';
+const Q = new URLSearchParams(location.search), stub = Q.has('stub');
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(1280, 800); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1.6, 0.1, 900); let terrain;
+const ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+if (!stub) { const { createTerrain } = await import('../js/world/terrain.js'); terrain = createTerrain({ scene, renderer: r }); }
+else {
+  const wall = (x, z) => { const w = z < -45 ? 38 : z < 30 ? 44 : 48 - 0 * z; let e = Math.abs(x) - w; e = Math.max(e, -(z + 98), z > 60 ? Math.hypot(x, z - 75) - 50 : -99); if (Math.abs(x) < 9 && z > 100) e = -9; if (z > 135) e = -9; return ss(0, 6, e) * 40; };
+  const heightAt = (x, z) => 2 - 6 * ss(20, 46, z) + 6 * ss(-50, -78, z) + wall(x, z);
+  terrain = { heightAt, isWalkable: (x, z) => heightAt(x, z) > -0.9 && wall(x, z) < 1, colliders: [], update() {} };
+  const g = new THREE.PlaneGeometry(220, 280, 220, 280).rotateX(-Math.PI / 2).translate(0, 0, 30), a = g.attributes.position; for (let i = 0; i < a.count; i++) a.setY(i, heightAt(a.getX(i), a.getZ(i))); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xc9a77c, flatShading: true })); m.receiveShadow = m.castShadow = true; scene.add(m);
+  const w = new THREE.Mesh(new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x17505a, roughness: 0.3, transparent: true, opacity: 0.85 })); scene.add(w); scene.background = new THREE.Color(0xd98a5e); scene.fog = new THREE.Fog(0xd98a5e, 80, 320);
+  const s = new THREE.DirectionalLight(0xffb066, 3.4); s.position.set(-90, 60, 30); s.castShadow = true; s.shadow.mapSize.set(2048, 2048); Object.assign(s.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, far: 400 }); scene.add(s, new THREE.HemisphereLight(0x8a90d8, 0x7a5a48, 1.6));
+}
+const t0 = performance.now(); const props = createProps({ scene, heightAt: terrain.heightAt }); window.buildMs = performance.now() - t0; const world = { heightAt: terrain.heightAt, isWalkable: terrain.isWalkable, colliders: [...terrain.colliders, ...props.colliders] };
+if (Q.has('men')) for (const [x, z, h, c] of [[2, 12, 1.85, 0x2b5c8f], [-5, -30, 7, 0xa9876a], [4, -68, 10, 0xa9876a], [30, -26, 7, 0xa9876a], [-24, 22, 1.85, 0x2b5c8f]]) { const m = new THREE.Mesh(new THREE.CapsuleGeometry(h * 0.16, h * 0.68, 4, 8), new THREE.MeshStandardMaterial({ color: c })); m.position.set(x, world.heightAt(x, z) + h / 2, z); m.castShadow = true; scene.add(m); }
+const foc = new THREE.Vector3();
+/** v(eye x,y,z, target x,y,z); y values are above ground (or water) */
+window.v = (x, y, z, tx, ty, tz, fov = 60, abs = false) => { cam.fov = fov; cam.updateProjectionMatrix(); const G = (a, b) => abs ? 0 : Math.max(0, world.heightAt(a, b)); cam.position.set(x, y + G(x, z), z); cam.lookAt(tx, ty + G(tx, tz), tz); foc.set(x + (tx - x) * 0.5, 2, z + (tz - z) * 0.5); step(0.03); return stats(); };
+const stats = window.stats = () => ({ calls: r.info.render.calls, tris: r.info.render.triangles, meshes: props.group.children.filter(o => o.isMesh).length, propTris: props.stats.triangles, colliders: props.colliders.length });
+let el = 3; const step = window.step = dt => { el += dt; terrain.update(dt, el, foc); props.update(dt, el); r.info.reset(); r.render(scene, cam); }; r.info.autoReset = false; props.update(3, 3);
+/** flood fill from the hero spawn; returns unreachable spawns and an ascii map */
+window.flood = (R = 2.1, S = 1) => {
+  const ok = (x, z) => { if (!world.isWalkable(x, z)) return false; const p = new THREE.Vector3(x, world.heightAt(x, z), z); return !phys.pushOut(world.colliders, p, R, p.y); }, seen = new Set(), k = (a, b) => a + ',' + b, h = props.spawns.hero, q = [[Math.round(h.x / S), Math.round(h.z / S)]]; seen.add(k(...q[0]));
+  while (q.length) { const [a, b] = q.pop(); for (const [c, d] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = [a + c, b + d]; if (!seen.has(k(...n)) && ok(n[0] * S, n[1] * S)) { seen.add(k(...n)); q.push(n); } } }
+  const rows = []; for (let z = -100; z <= 44; z += 2) { let s = ''; for (let x = -52; x <= 52; x += 2) s += props.spawns.giants.some(g => Math.abs(g.x - x) <= 1 && Math.abs(g.z - z) <= 1) ? 'G' : seen.has(k(Math.round(x / S), Math.round(z / S))) ? '.' : world.isWalkable(x, z) ? 'o' : '#'; rows.push(s + ' ' + z); }
+  return { bad: [...props.spawns.giants, h].map((g, i) => [i, ok(g.x, g.z), seen.has(k(Math.round(g.x / S), Math.round(g.z / S)))]).filter(a => !a[1] || !a[2]), cells: seen.size * S * S, ledges: props.spawns.ledges.map(l => [l.x, l.y, l.z].map(Math.round)), map: rows };
+};
+window.P = props; window.W = world; window.T3 = THREE; window.scene = scene; window.R = r; v(0, 60, 60, 0, 0, -20); window.__ready = true;
+</script>

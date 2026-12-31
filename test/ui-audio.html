@@ -1,0 +1,20 @@
+<!DOCTYPE html><meta charset="utf-8"><body><script type="module">
+import { createAudio } from '../js/ui/audio.js'; import { createEvents } from '../js/core/events.js';
+const camera = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 4, 8, 1] } }, P = (x = 0, z = 0) => ({ x, y: 3, z }), G = (kind, x = 4, z = -4) => ({ id: kind + x, kind, height: 7, alive: true, position: P(x, z) });
+const b = G('brute'), k = G('king'), r = G('hurler');
+const T = { sword: ['hero:swing', { weapon: 'sword', attack: 'slash1' }], hamstring: ['hero:swing', { weapon: 'sword', attack: 'hamstring' }], thrust: ['hero:swing', { weapon: 'spear', attack: 'thrust1' }], hit: ['giant:hit', { giant: b, part: 'torso', point: P(), weapon: 'sword', attack: 'slash1' }], crit: ['giant:hit', { giant: b, part: 'head', point: P(), weapon: 'spear', attack: 'throw', crit: true }], arrowhit: ['giant:hit', { giant: b, part: 'legL', point: P(), weapon: 'bow' }],
+  grunt: ['giant:attack', { giant: b, action: 'slam' }], roarB: ['giant:roar', { giant: b }], roarK: ['giant:roar', { giant: k }], roarH: ['giant:roar', { giant: r }], step: ['giant:step', { giant: b, x: 0, z: 0 }], stepFar: ['giant:step', { giant: b, x: 30, z: -60 }], slam: ['giant:impact', { giant: b, action: 'slam', x: 0, z: 0, power: 1 }], stomp: ['giant:impact', { giant: k, action: 'stomp', x: 0, z: 0, power: 1 }], sweep: ['giant:impact', { giant: b, action: 'sweep', x: 0, z: 0, power: 1 }], downed: ['giant:downed', { giant: b }], gdied: ['giant:died', { giant: b }],
+  whistle: ['boulder:thrown', { giant: r }], crash: ['boulder:landed', { point: P() }], draw: ['hero:draw', {}], shoot: ['hero:shoot', { weapon: 'bow', charge: 1 }], throw: ['hero:shoot', { weapon: 'spear', charge: 1 }], astuck: ['arrow:stuck', { point: P() }], sstuck: ['spear:stuck', { point: P() }], picked: ['spear:picked', {}], weapon: ['hero:weapon', { weapon: 'sword' }], roll: ['hero:roll', {}], foot: ['hero:step', { speed: 6 }], drink: ['hero:drink', {}], hurt: ['hero:hit', {}], dodge: ['hero:dodged', {}], tired: ['hero:noStamina', {}], lock: ['hero:lock', { giant: b }], died: ['hero:died', {}], level: ['game:level', {}], wave: ['game:wave', {}] };
+async function render(fn, sec = 4) {
+  const c = new OfflineAudioContext(2, 44100 * sec, 44100), e = createEvents(), a = createAudio({ events: e, camera, context: c, lookahead: sec }); e.emit('ui:volume', { value: 1 }); fn(e, a); const v = a.voiceCount;
+  const o = await c.startRendering(); let pk = 0, s = 0, nan = 0, L = 0, R = 0, endT = 0; for (let ch = 0; ch < 2; ch++) { const d = o.getChannelData(ch); for (let i = 0; i < d.length; i++) { const x = d[i]; if (!Number.isFinite(x)) nan++; const m = Math.abs(x); if (m > pk) pk = m; if (m > .01) endT = Math.max(endT, i / 44100); s += x * x; ch ? R += x * x : L += x * x; } }
+  // brightness: zero-crossing rate of the left channel over its loud part
+  const d = o.getChannelData(0); let z = 0, n = 0; for (let i = 1; i < d.length; i++) if (Math.abs(d[i]) > .003) { n++; if (d[i] * d[i - 1] < 0) z++; }
+  return { pk: +pk.toFixed(3), rms: +Math.sqrt(s / d.length / 2).toFixed(4), nan, end: +endT.toFixed(2), RtoL: +(R / L).toFixed(2), zcHz: Math.round(z / n * 22050), v };
+}
+const out = {}; for (const n in T) out[n] = await render(e => e.emit(...T[n]));
+out.beds = await render((e, a) => a.startBeds(), 12);
+out.drums = await render((e, a) => { e.emit('giant:aggro', { giant: b }); e.emit('giant:aggro', { giant: k }); a.update(2, { hero: { alive: true }, giants: [b, k] }); }, 5);
+out.everything = await render((e, a) => { a.startBeds(); for (let i = 0; i < 6; i++) { const g = G('king', i, -2); e.emit('giant:roar', { giant: g }); e.emit('giant:step', { giant: g, x: 0, z: 2 }); e.emit('giant:attack', { giant: g, action: 'slam' }); } for (const n in T) e.emit(...T[n]); });
+window.out = out; window.report = Object.entries(out).map(([n, o]) => n.padEnd(11) + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(' ') + (o.nan || o.pk < .02 || o.pk > 1 ? '  <<< BAD' : '')).join('\n'); window.__ready = true;
+</script>

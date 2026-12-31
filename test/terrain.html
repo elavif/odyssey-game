@@ -1,0 +1,32 @@
+<!DOCTYPE html><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<body style="margin:0;background:#000"><script type="module">
+// ?time=dusk&views=a,b,c,d (1 view = full frame, 4 = 2x2)
+import * as T from 'three'; import { createTerrain } from '../js/world/terrain.js'; import { moveOnGround } from '../js/core/physics.js';
+const q=new URLSearchParams(location.search), r=new T.WebGLRenderer({antialias:true}); r.setSize(1280,800); document.body.append(r.domElement);
+const scene=new T.Scene(); const t0=performance.now(); const w=createTerrain({scene,renderer:r}); const build=performance.now()-t0; w.setTime(q.get('time')||'dusk');
+const M=(c,m=0,ro=.8)=>new T.MeshStandardMaterial({color:c,flatShading:true,metalness:m,roughness:ro});
+const cap=(x,z,h,rad,m)=>{const o=new T.Mesh(new T.CapsuleGeometry(rad,h-2*rad,4,8),m);o.position.set(x,w.heightAt(x,z)+h/2,z);o.castShadow=o.receiveShadow=true;scene.add(o);};
+cap(0,-15,1.85,.35,M(0x2b5c8f)); cap(1.2,-16,1.85,.35,M(0xb87a3a,.8,.35)); cap(-9,-22,7,1.2,M(0xa9876a)); cap(12,-26,6.5,1.1,M(0xa9876a)); cap(4,-70,10,1.7,M(0xa9876a)); cap(-14,14,7,1.2,M(0xa9876a));
+const V={ n:[0,3.6,-8,0,5,-60], s:[0,3.6,-22,0,5,80], e:[-8,3.6,-15,60,7,-13], w:[8,3.6,-15,-60,9,8], town:[2,11,-78,0,4,60], air:[70,120,150,0,0,0], top:[0,330,10,0,0,9], sw:[22,3.8,22,-50,6,58], cove:[-10,3,24,20,4,120], ne:[-25,4,5,40,10,-50], close:[-3,3.8,-9,3,2.6,-22], mouth:[0,4,75,0,8,190], sea:[25,14,190,-5,14,100], cliff:[30,4,-20,50,8,-30], edge:[-30,4,-5,-46,9,8], gorge:[-22,11,-96,-28,14,-130], sun:[14,3.8,-20,-46,14,9] };
+const views=(q.get('views')||'n,s,e,w').split(',').map(k=>{const v=V[k]||k.split(':').map(Number),c=new T.PerspectiveCamera(+(q.get('fov')||58),1.6,.1,1200);c.position.set(...v.slice(0,3));c.lookAt(...v.slice(3));return c;});
+const foc=new T.Vector3(0,2,-15); let el=+(q.get('t')||20), n=0; const g=views.length>1?2:1;
+function frame(dt){el+=dt;w.update(dt,el,foc);r.setScissorTest(true);views.forEach((c,i)=>{const W=1280/g,H=800/g,x=(i%g)*W,y=800-(Math.floor(i/g)+1)*H;r.setViewport(x,y,W,H);r.setScissor(x,y,W,H);r.render(scene,c);});}
+window.w=w;window.r=r;window.scene=scene;window.frame=frame;window.foc=foc;
+window.checks=()=>{const out={build:Math.round(build)};
+  // mesh against heightAt, by barycentric samples over all drawn triangles in the walkable area
+  const m=scene.getObjectByName('ground').geometry,p=m.attributes.position,ix=m.index;let worst=0,cnt=0;
+  for(let i=0;i<ix.count;i+=3){const a=ix.getX(i),b=ix.getX(i+1),c=ix.getX(i+2),u=.21,v=.37,k=1-u-v,x=p.getX(a)*u+p.getX(b)*v+p.getX(c)*k,z=p.getZ(a)*u+p.getZ(b)*v+p.getZ(c)*k,y=p.getY(a)*u+p.getY(b)*v+p.getY(c)*k;if(w.isWalkable(x,z)){cnt++;worst=Math.max(worst,Math.abs(y-w.heightAt(x,z)));}}
+  out.match={worst,cnt};
+  const S=.5,N=400,Z=440,at=(i,j)=>[-100+i*S,-130+j*S],flood=rad=>{const ok=new Uint8Array(N*Z);let tot=0;for(let j=0;j<Z;j++)for(let i=0;i<N;i++){const[x,z]=at(i,j);let o=w.isWalkable(x,z);if(o&&rad)for(let a=0;a<12&&o;a++)o=w.isWalkable(x+Math.cos(a*Math.PI/6)*rad,z+Math.sin(a*Math.PI/6)*rad);if(o){ok[j*N+i]=1;tot++;}}
+    const st=[230*N+200];let c=0;ok[st[0]]=0;while(st.length){const k=st.pop();c++;for(const d of[1,-1,N,-N])if(ok[k+d]){ok[k+d]=0;st.push(k+d);}}
+    return{tot,reached:c,left:tot-c};};
+  out.flood=flood(0);out.floodGiant=flood(2.1);
+  let mx=0;for(let z=-110;z<30;z+=.5)for(let x=-50;x<50;x+=.5)if(w.isWalkable(x,z)&&w.isWalkable(x+.5,z)&&w.isWalkable(x,z+.5))mx=Math.max(mx,Math.abs(w.heightAt(x+.5,z)-w.heightAt(x,z))*2,Math.abs(w.heightAt(x,z+.5)-w.heightAt(x,z))*2);out.maxSlope=mx;
+  out.h={shore:w.heightAt(0,-15),shoreMin:9,shoreMax:-9,town:w.heightAt(0,-88),spring:w.heightAt(38,-30),springWalk:w.isWalkable(38,-30),wreck:w.heightAt(-22,30),ship:w.heightAt(10,150)};
+  let circle=true;for(let a=0;a<360;a+=3)for(let q=0;q<=34;q+=2){const x=q*Math.sin(a/57.3),z=-15+q*Math.cos(a/57.3),h=w.heightAt(x,z);out.h.shoreMin=Math.min(out.h.shoreMin,h);out.h.shoreMax=Math.max(out.h.shoreMax,h);if(!w.isWalkable(x,z))circle=false;}out.h.circle=circle;
+  // random walks: nobody may leave the walkable area
+  let bad=0;const P={x:0,y:2,z:0};for(let k=0;k<200;k++){P.x=0;P.z=-15;P.y=2;let a=k;for(let i=0;i<900;i++){a+=Math.sin(i*k)*.1;moveOnGround(w,P,Math.sin(a)*9,Math.cos(a)*9,.45,1/60);if(!w.isWalkable(P.x,P.z))bad++;}}out.escapes=bad;
+  let s=0,t=performance.now();for(let i=0;i<1e6;i++)s+=w.heightAt((i*7%80)-40+.3,(i*13%120)-100+.4);out.nsHeight=(performance.now()-t);t=performance.now();for(let i=0;i<1e6;i++)s+=w.isWalkable((i*7%80)-40+.3,(i*13%120)-100+.4);out.nsWalk=(performance.now()-t);
+  const gl=r.getContext(),px=new Uint8Array(4);frame(0);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);t=performance.now();for(let i=0;i<60;i++){frame(.016);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);}out.msFrame=(performance.now()-t)/60;out.tris=r.info.render.triangles;out.calls=r.info.render.calls;return out;};
+frame(0);frame(.016);window.__ready=true;if(q.has('live'))r.setAnimationLoop(()=>frame(.016));
+</script>

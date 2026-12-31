@@ -1,0 +1,25 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../css/style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<style>#view{background:linear-gradient(#5b6296,#d99a72 42%,#f2b878 50%,#b89470 56%,#17505a 80%,#0c2b3c)}</style></head><body><canvas id="view"></canvas><div id="ui"></div>
+<script type="module">
+import * as THREE from 'three'; import { createEvents } from '../js/core/events.js'; import { createHud } from '../js/ui/hud.js'; import { KINDS } from '../js/core/config.js';
+const V = (x, y, z) => new THREE.Vector3(x, y, z), q = new URLSearchParams(location.search).get('s') || 'hud';
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .1, 500); camera.position.set(0, 4, 8); camera.lookAt(0, 4, -10); camera.updateMatrixWorld();
+const events = createEvents(), log = window.log = []; for (const n of ['ui:sensitivity', 'ui:volume', 'ui:mute', 'ui:sandbox']) events.on(n, p => log.push([n, p]));
+const hero = { position: V(0, 0, 0), hp: 72, maxHp: 100, stamina: 61, maxStamina: 100, weapon: 'spear', arrows: 31, maxArrows: 40, wine: 3, spearInHand: true, aiming: false, draw: 0, alive: true, god: false, infiniteArrows: false, lockTarget: null };
+let id = 0; const mk = (kind, x, z, hp, poise) => { const k = KINDS[kind]; return { id: id++, kind, name: k.name, position: V(x, 0, z), height: k.height, hp: k.hp * hp, maxHp: k.hp, poise: k.poise * poise, maxPoise: k.poise, alive: true, downed: false, removed: false, action: null, hitSpheres: [{ part: 'torso', center: V(x, k.height * .6, z), r: 1 }, { part: 'head', center: V(x, k.height * .9, z), r: .5 }] }; };
+const giants = [mk('brute', -9, -16, .7, .4), mk('brute', 8, -20, .95, .8), mk('hurler', 14, 14, 1, 1), mk('king', 1, -34, .8, .6)];
+const game = { level: 2, kleos: 45, kleosNext: 120, kills: 3, wave: 2, mode: 'play', slowmo: false, spear: null, calls: [], sandbox: { aiFrozen: false, toggleGod() { hero.god = !hero.god; }, toggleArrows() { hero.infiniteArrows = !hero.infiniteArrows; }, toggleAI() { this.aiFrozen = !this.aiFrozen; }, toggleSlowmo() { game.slowmo = !game.slowmo; } } };
+for (const n of ['spawn', 'clearGiants', 'heal', 'setTime', 'startWave']) game.sandbox[n] = (...a) => game.calls.push([n, ...a]);
+const hud = createHud({ root: document.getElementById('ui'), camera, events }); const step = (n = 1) => { for (let i = 0; i < n; i++) hud.update(1 / 60, { hero, giants, game }); };
+Object.assign(window, { hud, hero, giants, game, events, step });
+step(); const hit = (g, dealt, crit, y) => events.emit('giant:hit', { giant: g, part: 'head', point: V(g.position.x, y, g.position.z), dealt, crit });
+if (q === 'hud') { game.spear = { state: 'stuck', position: V(-1.6, 0, -1) }; hero.spearInHand = false; hero.lockTarget = giants[1]; hit(giants[0], 25, false, 5); hit(giants[0], 64, true, 6); hit(giants[3], 31, false, 7); events.emit('giant:aggro', { giant: giants[1] }); events.emit('giant:attack', { giant: giants[2], action: 'throw' }); events.emit('game:level', { level: 2 }); step(14); }
+if (q === 'bow') { hero.weapon = 'bow'; hero.aiming = true; hero.draw = .7; hero.hp = 22; giants[0].downed = true; hit(giants[0], 12, false, 5); step(20); }
+if (q === 'help') { giants.length = 0; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyH' })); step(2); }
+if (q === 'title') { game.mode = 'title'; hud.showTitle(() => { log.push('begin'); game.mode = 'play'; }); step(); }
+if (q === 'death') { game.mode = 'dead'; step(); hud.showDeath(() => log.push('again')); }
+if (q === 'pause') { game.mode = 'pause'; hud.showPause(true, () => log.push('resume')); step(); }
+if (q === 'sandbox') { hud.toggleSandbox(game); step(); }
+window.__ready = true;
+</script></body></html>

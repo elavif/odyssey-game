@@ -1,0 +1,9 @@
+<!DOCTYPE html><meta charset="utf-8"><title>giantAI test</title>
+<script>
+// ?real=model,combat,world uses the real modules
+window.REAL = new Set((new URLSearchParams(location.search).get('real') || '').split(','));
+const im = { imports: { three: 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js', 'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/' } };
+if (!REAL.has('model')) im.imports[new URL('../js/giants/giantModel.js', location.href).href] = new URL('giantAI-model-stub.js', location.href).href;
+const s = document.createElement('script'); s.type = 'importmap'; s.textContent = JSON.stringify(im); document.head.append(s);
+</script><pre id="out"></pre>
+<script type="module" src="giantAI-sim.js"></script>
