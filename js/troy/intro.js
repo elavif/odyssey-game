@@ -21,7 +21,7 @@ const HELEN = [['A woman outside', 'Who is in there? Diomedes? It is your wife. 
 const ANSWER_AT = 8.9, ANSWER_TIME = 1.6, HOLD = 4, GRACE = 0.3, SURGES = [1.1, 2.7];
 const GUARD = [['Trojan guard', 'I still say there is someone in there. Give me a spear.', 2.2, 0.3]];
 const JABS = [ // seconds from the start of the beat to the blow; ahead: the point comes up before his face, under: below him
-  { at: 3.0, warn: 1.35, kind: 'ahead' }, { at: 5.85, warn: 1.55, kind: 'under' }, { at: 8.3, warn: 1.35, kind: 'ahead' },
+  { at: 3.0, warn: 1.8, kind: 'ahead' }, { at: 5.85, warn: 1.7, kind: 'under' }, { at: 8.3, warn: 1.55, kind: 'ahead' },
 ];
 const LISTEN = [8.8, 10.5];              // he holds his breath and listens
 const AWAY = [['Trojan guard', 'Nothing. Only wood.', 1.5, 0.2]];

@@ -13,12 +13,20 @@ const inFire = (x, z, m = 0) => STREET_FIRES.some(f => Math.hypot(x - f.x, z - f
 export function createEscape(world) {
   const open = new Uint8Array(N), wall = new Uint8Array(N), doorAt = new Int16Array(N).fill(-1);
   const cost = new Float32Array(N), prev = new Int32Array(N), dang = new Float32Array(N), stamp = new Int32Array(N), done = new Int32Array(N); let run = 0;
+  const VZ = -150, VN = 222, tall = new Uint8Array(NX * VN);          // what one cannot see over, for quick lines of sight
+  for (let c = 0; c < tall.length; c++) { const x = X0 + c % NX + .5, z = VZ + Math.floor(c / NX) + .5; for (const k of world.colliders) if (k.type === 'box' && k.hx > 1.5 && k.top > world.heightAt(x, z) + 2.6 && Math.abs(x - k.x) < k.hx && Math.abs(z - k.z) < k.hz) { tall[c] = 1; break; } }
+  const busy = new Uint8Array(N);                                       // how many soldiers are on the move near a cell
   const heap = new Int32Array(N * 8), key = new Float32Array(N * 8); let hn = 0;
   const cx = c => X0 + c % NX + .5, cz = c => Z0 + Math.floor(c / NX) + .5;
   const cell = (x, z) => { const i = Math.floor(x - X0), j = Math.floor(z - Z0); return i < 0 || j < 0 || i >= NX || j >= NZ ? -1 : j * NX + i; };
   for (let c = 0; c < N; c++) { const x = cx(c), z = cz(c); open[c] = z < 65 && !inFire(x, z) && world.isWalkable(x, z) && !insideCollider(world.colliders, x, world.heightAt(x, z) + .5, z, CLEAR) ? 1 : 0; }
+  { // corners cut off by a fire do not count as open
+    const seen = new Uint8Array(N), stack = [cell(0.5, 20.5)]; seen[stack[0]] = 1;
+    while (stack.length) { const c = stack.pop(); for (const m of [c + 1, c - 1, c + NX, c - NX]) if (m >= 0 && m < N && open[m] && !seen[m]) { seen[m] = 1; stack.push(m); } }
+    for (let c = 0; c < N; c++) open[c] &= seen[c];
+  }
   for (let j = 1; j < NZ - 1; j++) for (let i = 1; i < NX - 1; i++) { const c = j * NX + i; for (let k = 0; k < 8; k++) if (!open[c + DX[k] + DZ[k] * NX]) wall[c] = 1; }
-  const doors = DOORS.map((d, i) => { const nx = Math.sin(d.yaw), nz = Math.cos(d.yaw), o = { i, x: d.x, z: d.z, nx, nz, yaw: d.yaw, ox: d.x + nx * .95, oz: d.z + nz * .95, cell: -1 }; o.cell = inFire(o.ox, o.oz, .3) ? -1 : nearest(o.ox, o.oz, 2); return o; });
+  const doors = DOORS.map((d, i) => { const nx = Math.sin(d.yaw), nz = Math.cos(d.yaw), o = { i, x: d.x, z: d.z, nx, nz, yaw: d.yaw, ox: d.x + nx * .95, oz: d.z + nz * .95, cell: -1 }; o.cell = inFire(o.ox, o.oz, .3) || insideCollider(world.colliders, o.ox, world.heightAt(o.ox, o.oz) + .5, o.oz, .3) ? -1 : nearest(o.ox, o.oz, 2); return o; });
   for (const d of doors) if (d.cell >= 0) doorAt[d.cell] = d.i;
 
   function nearest(x, z, reach) {
@@ -31,7 +39,7 @@ export function createEscape(world) {
   function pop() { const r = heap[0], k = key[--hn], c = heap[hn]; let i = 0; for (;;) { let q = i * 2 + 1; if (q >= hn) break; if (q + 1 < hn && key[q + 1] < key[q]) q++; if (key[q] >= k) break; key[i] = key[q]; heap[i] = heap[q]; i = q; } key[i] = k; heap[i] = c; return r; }
   function danger(x, z, threats, n) { let s = 0; for (let i = 0; i < n; i++) { const t = threats[i], dx = x - t.x, dz = z - t.z, d2 = dx * dx + dz * dz; if (d2 < t.r * t.r) { const u = 1 - Math.sqrt(d2) / t.r; s += t.w * u * u; } } return s; }
   function search(x, z, threats, n, maxCost, visit) {
-    const c0 = nearest(x, z, 2); if (c0 < 0) return false;
+    const c0 = nearest(x, z, 4); if (c0 < 0) return false;
     run++; hn = 0; cost[c0] = 0; prev[c0] = -1; stamp[c0] = run; push(c0, 0);
     while (hn) {
       const c = pop(); if (done[c] === run) continue; done[c] = run;
@@ -40,7 +48,7 @@ export function createEscape(world) {
       for (let k = 0; k < 8; k++) {
         const i = i0 + DX[k], j = j0 + DZ[k]; if (i < 0 || j < 0 || i >= NX || j >= NZ) continue;
         const m = j * NX + i; if (!open[m] || done[m] === run || (k > 3 && !(open[j0 * NX + i] && open[j * NX + i0]))) continue;
-        if (stamp[m] !== run) { stamp[m] = run; cost[m] = 1e9; dang[m] = 1 + wall[m] * .35 + danger(cx(m), cz(m), threats, n); }
+        if (stamp[m] !== run) { stamp[m] = run; cost[m] = 1e9; dang[m] = 1 + wall[m] * .35 + busy[m] * .9 + danger(cx(m), cz(m), threats, n); }
         const d = cost[c] + (k > 3 ? 1.414 : 1) * dang[m]; if (d < cost[m]) { cost[m] = d; prev[m] = c; push(m, d); }
       }
     }
@@ -63,6 +71,11 @@ export function createEscape(world) {
       search(x, z, threats, n, reach * 3, (c, k) => { const s = Math.min(16, Math.hypot(cx(c) - hx, cz(c) - hz)) - k * .3 + wall[c] * 1.2; if (s > bs) { bs = s; best = c; } return false; });
       if (best < 0) { path.length = 0; return false; } trace(best, path); return true;
     },
+    /** Way to one point; false when there is none. */
+    toPoint(x, z, threats, n, tx, tz, path) { const goal = nearest(tx, tz, 2); if (goal < 0) return false; let ok = false; search(x, z, threats, n, 1e8, c => ok = c === goal); if (!ok) { path.length = 0; return false; } trace(goal, path); return true; },
+    /** No house between the two points? */
+    los(ax, az, bx, bz) { const l = Math.hypot(bx - ax, bz - az), n = Math.ceil(l / .6); for (let s = 1; s < n; s++) { const i = Math.floor(ax + (bx - ax) * s / n - X0), j = Math.floor(az + (bz - az) * s / n - VZ); if (i < 0 || i >= NX || j < 0 || j >= VN) continue; if (tall[j * NX + i]) return false; } return true; },
+    setBusy(movers, n) { busy.fill(0); for (let q = 0; q < n; q++) { const c = cell(movers[q * 2], movers[q * 2 + 1]); if (c < 0) continue; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const m = c + a + b * NX; if (m >= 0 && m < N && busy[m] < 9) busy[m]++; } } },
     /** Free straight line, wide enough for a person? */
     clear(ax, az, bx, bz) { const l = Math.hypot(bx - ax, bz - az), n = Math.ceil(l / .5); for (let s = 1; s <= n; s++) { const c = cell(ax + (bx - ax) * s / n, az + (bz - az) * s / n); if (c < 0 || !open[c]) return false; } return true; },
   };

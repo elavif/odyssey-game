@@ -1,5 +1,6 @@
-// The townspeople of Troy: one skinned, vertex-coloured mesh each (plus a tiny flame for those who carry a lamp).
-// Geometry is cached per VARIANT, materials are shared. All bones hang directly from the body, so a pose is solved in
+// The townspeople of Troy. createVillagerCrowd draws all of them with one BatchedMesh, skinned in the vertex shader from a
+// texture with one row of bone matrices per person (and one instanced mesh for the lamp flames): two draw calls, plus one for
+// the shadows of those who are near. All bones hang directly from the body, so a pose is solved in
 // "body space" (+z forward, +x the person's LEFT) and written straight into them; limbs use two-bone IK.
 import * as THREE from 'three';
 import { clamp, damp, lerp, smooth } from '../core/physics.js';
@@ -28,6 +29,13 @@ export const VARIANTS = [
   { kind: 'man', dress: C.olive, trim: C.linen, hair: C.brown, skin: C.skin, prop: 'bundle' },
   { kind: 'man', dress: C.clay, trim: C.cream, hair: C.hair, skin: C.tan, beard: true, prop: 'lamp' },
   { kind: 'man', dress: C.pink, trim: C.moss, mantle: C.moss, hair: C.hair, skin: C.pale },
+  { kind: 'woman', dress: C.linen, trim: C.moss, shawl: C.rust, hair: C.hair, skin: C.pale, flounce: 4 },
+  { kind: 'woman', dress: C.rust, trim: C.cream, scarf: C.linen, hair: C.brown, skin: C.tan, prop: 'bundle' },
+  { kind: 'woman', dress: C.moss, trim: C.pink, hair: C.brown, skin: C.pale, flounce: 3 },
+  { kind: 'man', dress: C.linen, trim: C.olive, cap: C.olive, hair: C.brown, skin: C.skin },
+  { kind: 'man', dress: C.rust, trim: C.cream, mantle: C.cream, hair: C.grey, skin: C.tan, beard: true },
+  { kind: 'man', dress: C.cream, trim: C.pink, hair: C.brown, skin: C.skin, garland: true, beard: true, prop: 'cup', only: 'calm' },
+  { kind: 'elder', dress: C.olive, trim: C.cream, mantle: C.linen, hair: C.grey, skin: C.tan, beard: true, prop: 'lamp', only: 'calm' },
   { kind: 'elder', dress: C.cream, trim: C.olive, mantle: C.olive, hair: C.white, skin: C.tan, beard: true, bald: true, prop: 'stick' },
   { kind: 'elder', dress: C.linen, trim: C.rust, mantle: C.rust, hair: C.grey, skin: C.skin, beard: true, prop: 'stick' },
   { kind: 'elder', female: true, dress: C.plum, trim: C.cream, scarf: C.linen, hair: C.grey, skin: C.pale, prop: 'stick' },
@@ -125,6 +133,7 @@ function buildGeometry(o) {
   else g.lathe([[1.59, .07, .045, 0, -.05], [1.65, .087, .07, 0, -.035], [1.69, .084, .066, 0, -.034]], 9, o.hair, H, { f: a => cos(a) > .3 ? .6 : 1 });
   if (o.beard) { const e = o.kind === 'elder'; g.lathe([[e ? 1.41 : 1.5, .016, .012, 0, .085], [e ? 1.48 : 1.53, .045, .03, 0, .075], [1.575, .065, .055, 0, .05], [1.63, .076, .07, 0, .026]], 8, o.hair, H, { f: a => cos(a) < -.2 ? .4 : 1 }); g.bar([-.03, 1.614, .097], [.03, 1.614, .097], .011, .011, o.hair, H, 4); }
   if (female && !o.scarf) { if (o.kind === 'elder' || o.shawl === C.cream) g.ball([0, 1.7, -.115], [.05, .05, .045], o.hair, H, 7, 4); else g.lathe([[1.24, .012, .012, 0, -.12], [1.3, .03, .026, 0, -.125], [1.45, .036, .03, 0, -.112], [1.62, .045, .035, 0, -.09]], 6, i => i === 1 ? o.hair : i ? o.hair : tr, wScarf); g.lathe([[1.722, .092, .1, 0, -.006], [1.74, .086, .096, 0, -.006]], 10, tr, H, { capA: false, capB: false }); }
+  if (o.garland) for (let i = 0; i < 11; i++) { const a = i / 11 * PI * 2; g.ball([sin(a) * .094, 1.735 + .008 * (i % 2), cos(a) * .104 - .004], [.022, .02, .022], i % 3 ? C.moss : C.pink, H, 4, 3); }
   if (o.cap) { g.lathe([[1.685, .094, .108, 0, -.004], [1.72, .097, .11, 0, -.004], [1.79, .078, .09, 0, 0], [1.84, .05, .055, 0, .02], [1.85, .026, .03, 0, .06], [1.825, .01, .012, 0, .085]], 9, i => i ? o.cap : tr, H, { capA: false }); }
   if (o.scarf) {
     const f = (a, i) => i < 4 && cos(a) > .5 ? .8 : 1;
@@ -147,23 +156,15 @@ function buildGeometry(o) {
   if (o.prop === 'bundle') { g.ball([0, .1, .23], [.19, .13, .13], C.linen, P, 9, 5, { f: a => 1 + .06 * cos(a * 5) }); g.ball([.03, .23, .23], [.05, .05, .045], o.trim, P, 6, 4); g.lathe([[.09, .196, .137, 0, .23], [.12, .194, .135, 0, .23]], 9, o.trim === C.linen ? C.rust : o.trim, P, { capA: false, capB: false }); }
   if (o.prop === 'basket') { g.lathe([[-.27, .1, .1], [-.2, .135, .13], [-.12, .15, .145], [-.09, .155, .15], [-.1, .13, .125]], 10, i => i % 2 ? C.wicker : 0x94703c, P); for (const [x, z, c] of [[.05, .03, 0xb5502e], [-.05, .05, 0xc98a3a], [0, -.06, C.linen]]) g.ball([x, -.075, z], [.055, .045, .055], c, P, 6, 4);
     const pt = i => [.14 * cos(PI * i / 6), -.1 + .115 * sin(PI * i / 6), 0]; for (let i = 0; i < 6; i++) g.bar(pt(i), pt(i + 1), .011, .011, 0x94703c, P, 4); }
+  if (o.prop === 'cup') g.lathe([[-.05, .03, .03], [-.04, .012, .012], [0, .045, .045], [.045, .055, .055], [.03, .04, .04]], 8, i => i % 2 ? C.pot : C.eye, P);
   if (o.prop === 'lamp') { g.lathe([[-.03, .03, .03], [0, .062, .062], [.03, .055, .055], [.04, .02, .02]], 8, C.pot, P); g.bar([0, .01, .05], [0, .03, .11], .022, .014, C.pot, P, 5); g.bar([0, .01, -.05], [0, .02, -.09], .01, .014, C.pot, P, 4); }
   return g.build();
 }
 
-const cache = [], shared = {};
-function materials() {
-  if (!shared.mat) {
-    shared.mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .88, side: THREE.DoubleSide, emissive: 0x100c12 });
-    shared.flameMat = new THREE.MeshBasicMaterial({ color: 0xffb552, fog: false });
-    shared.flame = new THREE.ConeGeometry(.018, .07, 6).translate(0, .035, 0);
-    shared.inverses = BIND.map(b => new THREE.Matrix4().makeTranslation(-b[0], -b[1], -b[2]));
-  }
-  return shared;
-}
-const geometryOf = i => cache[i] || (cache[i] = buildGeometry(VARIANTS[i]));
+const cache = [];
+const geometryOf = i => { if (!cache[i]) { cache[i] = buildGeometry(VARIANTS[i]); cache[i].boundingSphere = new THREE.Sphere(V(0, .9, .05), 1.35); } return cache[i]; };
 /** Build all shapes ahead of time (about 0.1 s) so that the first spawn does not hitch. */
-export function prewarmVillagerModels() { materials(); VARIANTS.forEach((_, i) => geometryOf(i)); }
+export function prewarmVillagerModels() { VARIANTS.forEach((_, i) => geometryOf(i)); }
 
 // ---------------------------------------------------------------- poses
 // Pose vector: hips xyz, hips rot xyz | chest rot | head rot | hand L, hand R (from the chest joint, in its frame) | feet (ankle xyz + pitch) | elbow out L, R | hands in body space 0..1 | prop tilt x, z | elbow forward
@@ -205,19 +206,17 @@ function limb(b1, b2, root, target, l1, l2, pole, zs, out) {
 }
 
 // ---------------------------------------------------------------- model
-/** s = { speed, anim, t, elapsed, lookYaw, side }. Without anim the speed picks idle, walk or the frightened run. */
-export function createVillagerModel(index) {
-  const o = VARIANTS[index], M = materials(), root = new THREE.Group(), body = new THREE.Group(), bones = BIND.map(b => { const n = new THREE.Bone(); n.position.set(...b); body.add(n); return n; });
-  const mesh = new THREE.SkinnedMesh(geometryOf(index), M.mat); mesh.castShadow = true; mesh.receiveShadow = true; mesh.boundingSphere = new THREE.Sphere(V(0, .9, 0), 1.4);
-  body.add(mesh); mesh.bind(new THREE.Skeleton(bones, M.inverses), new THREE.Matrix4()); root.add(body);
-  let flame = null; if (o.prop === 'lamp') { flame = new THREE.Mesh(M.flame, M.flameMat); flame.position.set(0, .03, .115); bones[B.prop].add(flame); }
-  const female = o.female || o.kind === 'woman', elder = o.kind === 'elder', stoop = elder ? 1 : 0, scale = (elder ? .95 : female ? .955 : 1.02) + (index * 7 % 5 - 2) * .008; body.scale.setScalar(scale);
+/** One person's pose: animate(s, dt) fills `bones` (body space); s = { speed, anim, t, elapsed, lookYaw, side }. Without anim the speed picks idle, walk or the frightened run. */
+function createPerson(index) {
+  const o = VARIANTS[index], bones = BIND.map(b => ({ position: V(...b), quaternion: new THREE.Quaternion(), sy: 1 }));
+  const female = o.female || o.kind === 'woman', elder = o.kind === 'elder', stoop = elder ? 1 : 0, scale = (elder ? .95 : female ? .955 : 1.02) + (index * 7 % 5 - 2) * .008;
   const p = new Float32Array(NP), from = new Float32Array(NP), cur = new Float32Array(NP);
   let mode = '', blend = 1, blendTime = .25, phase = index * .37 % 1, look = 0, gait = 0;
 
   const holdProp = (busy) => { // hands that carry something keep it
     if (o.prop === 'bundle') { if (busy < 2) { set(p, HL, .1, .03, .33); p[EL] = .8; } set(p, HRT, -.1, .0, .33); p[ER] = .8; }
     else if (o.prop === 'basket') { if (busy) set(p, HL, .27, .02, .2); else set(p, HL, .26, -.06, .2); p[EL] = .7; }
+    else if (o.prop === 'cup') { set(p, HRT, -.22, .02, .32); p[ER] = .4; }
     else if (o.prop === 'lamp') { set(p, HRT, -.2, busy ? .1 : .08, .36); p[ER] = .5; }
     else if (o.prop === 'stick') { set(p, HRT, -.25, -.03, .3); p[ER] = .4; }
   };
@@ -269,6 +268,24 @@ export function createVillagerModel(index) {
       set(p, FL, .1, .08 + .03 * d, lerp(.05, -.34, d) + .5 * up); p[FL + 3] = 1.25 * d * (1 - up); set(p, FR, -.1, .08 + .03 * d, lerp(-.1, -.4, d)); p[FR + 3] = 1.25 * d; p[EL] = p[ER] = .7; p[PX] = -1.2 * d;
       if (o.prop === 'bundle') { p[HRT + 1] = lerp(0, .1, d); }
     },
+    peek(s, e) { // leaning out of a doorway to see what the noise is
+      stand(p, o, e, stoop); const l = sin(e * 1.1 + index); p[HR] += .14; p[CR] += .16; p[HD] -= .12; p[HX + 2] += .1; p[CR + 1] = .3 * l; p[HD + 1] = .6 * l; set(p, FL, .1, .08, .2);
+      set(p, HL, .34, .22, .14); set(p, HRT, -.1, .24, .17); p[EL] = .8; p[ER] = .7; holdProp(0);
+    },
+    sit(s, e) { // on the ground against a wall; s.t = how deeply asleep (0 a tipsy reveller, 1 sound asleep)
+      const z = s.t || 0, b = .012 * sin(e * 1.5), sw = (1 - z) * sin(e * .8); set(p, HX, 0, .15, -.02); set(p, HR, -.22, 0, .04 * sw); set(p, CR, lerp(-.02, .2, z) + b, .1 * sw, .1 * sw); set(p, HD, lerp(-.1, .55, z) + .05 * sw, .35 * sw, lerp(.1 * sw, .22, z));
+      set(p, FL, .15, .08, .78); p[FL + 3] = -.5; set(p, FR, -.15, .08, .42); p[FR + 3] = 0; set(p, HL, .2, -.2, .22); set(p, HRT, -.2, -.14, .26); p[EL] = p[ER] = .5; p[GROUND] = 0; p[PX] = p[PZ] = 0; p[EF] = -1;
+      if (o.prop === 'cup') { const up = (1 - z) * bell(e * .12 % 1, .5, .14); set(p, HRT, lerp(-.2, -.04, up), lerp(-.1, .36, up), lerp(.3, .2, up)); p[PX] = -.7 * up; p[HD] -= .25 * up; } else if (o.prop) holdProp(0);
+    },
+    sway(s, e) { // home from the feast, on unsteady legs
+      POSES.move(s, e); const w = sin(e * 1.3), u = sin(e * .83 + 2); p[HX] += .07 * w; set(p, HR, .05 + .05 * u, .14 * u, .1 * w); set(p, CR, .06 - .07 * u, .2 * w, -.17 * w); set(p, HD, .1 * u, .25 * u, .16 * w); set(p, HL, .36, .0 + .1 * w, .1); set(p, HRT, -.3, .08 + .06 * u, .26); p[EL] = .7; p[PZ] = .25 * w; p[FL] += .05 * u; p[FR] -= .05 * w;
+    },
+    lead(s, e) { // pulls someone along by the hand
+      POSES.move(s, e); const k = s.side >= 0 ? 1 : -1, a = k > 0 ? HL : HRT; if (!o.prop || (o.prop === 'basket') !== (k > 0) && o.prop !== 'bundle') { set(p, a, k * .3, .02, -.36); p[a === HL ? EL : ER] = .5; } p[CR + 1] += k * .28;
+    },
+    led(s, e) { // pulled along
+      POSES.move(s, e); const k = s.side >= 0 ? -1 : 1, a = k > 0 ? HL : HRT; if (!o.prop || (o.prop === 'basket') !== (k > 0) && o.prop !== 'bundle') { set(p, a, k * .18, .16, .46); p[a === HL ? EL : ER] = .3; } p[HR] += .06;
+    },
     beckon(s, e) { // at the open door: come, quickly
       stand(p, o, e, stoop); const w = sin(e * 7.5), c = sin(e * 3.7); p[HR] += .08; p[CR] += .1 + .03 * w; p[HD + 1] = .25 * sin(e * 1.3); set(p, FL, .1, .08, .16); p[HX + 1] -= .03;
       const n = o.prop === 'basket' ? HRT : HL, k = n === HL ? 1 : -1; set(p, HL, .2, -.17, .1); holdProp(0);
@@ -303,21 +320,74 @@ export function createVillagerModel(index) {
     }
     const pr = bones[B.prop];
     if (o.prop === 'bundle') { pr.position.copy(chestP); pr.quaternion.copy(chestQ); }
-    else if (o.prop) { pr.position.copy(hand[o.prop === 'basket' ? 0 : 1]); pr.quaternion.setFromEuler(_e.set(cur[PX], 0, cur[PZ])); if (o.prop === 'stick') { const L = (pr.position.y - .01) / .9; pr.scale.set(1, clamp(L, .5, 1.25), 1); } if (o.prop === 'basket' && pr.position.y < .29) pr.position.y = .29; }
-    if (flame) { const w = 1 + .25 * sin(s.elapsed * 23) + .15 * sin(s.elapsed * 37); flame.scale.set(1, w, 1); }
+    else if (o.prop) { pr.position.copy(hand[o.prop === 'basket' ? 0 : 1]); pr.quaternion.setFromEuler(_e.set(cur[PX], 0, cur[PZ])); if (o.prop === 'stick') { const L = (pr.position.y - .01) / .9; pr.sy = clamp(L, .5, 1.25); } if (o.prop === 'basket' && pr.position.y < .29) pr.position.y = .29; }
   }
   const arm = V(), elbow = V(), hand = [V(), V()];
 
   return {
-    root, variant: o, index, height: 1.7 * scale, mesh,
+    variant: o, index, scale, height: 1.7 * scale, bones, position: V(), yaw: 0, visible: true, lamp: o.prop === 'lamp',
     animate(s, dt) {
       const name = POSES[s.anim] ? s.anim : s.speed > .15 ? 'move' : 'idle';
       if (name !== mode) { from.set(cur); blend = mode ? 0 : 1; blendTime = name === 'gasp' || name === 'stumble' ? .12 : mode === 'cower' ? .4 : .24; mode = name; }
-      phase += gait * dt; phase -= Math.floor(phase); if (name !== 'move' && name !== 'help') gait = 0;
+      this.clock = s.elapsed; phase += gait * dt; phase -= Math.floor(phase); if (!(s.speed > .1)) gait = 0;
       POSES[name](s, s.elapsed + index * 1.7, clamp(s.t || 0, 0, 1));
       blend = min(1, blend + dt / blendTime); const k = smooth(blend); for (let i = 0; i < NP; i++) cur[i] = blend < 1 ? lerp(from[i], p[i], k) : p[i];
       look = damp(look, clamp(s.lookYaw || 0, -1.9, 1.9), 7, dt); solve(s);
     },
-    reset() { mode = ''; look = 0; },
+    reset() { mode = ''; look = 0; this.visible = true; },
+  };
+}
+
+// ---------------------------------------------------------------- drawing them all
+const NB = BIND.length, ROW = NB * 3;
+const PARS = /* glsl */`
+attribute vec4 skinIndex; attribute vec4 skinWeight; uniform highp sampler2D crowdBones;
+mat4 crowdBone(float b, int row) { int x = int(b + .5) * 3; vec4 r0 = texelFetch(crowdBones, ivec2(x, row), 0), r1 = texelFetch(crowdBones, ivec2(x + 1, row), 0), r2 = texelFetch(crowdBones, ivec2(x + 2, row), 0);
+  return mat4(r0.x, r1.x, r2.x, 0., r0.y, r1.y, r2.y, 0., r0.z, r1.z, r2.z, 0., r0.w, r1.w, r2.w, 1.); }`;
+/** add(variant) -> person (see createPerson; set position, yaw, visible), remove(person), commit(focus): call once a frame after animating. */
+export function createVillagerCrowd({ scene, max: cap = 40, shadowDistance = 24 }) {
+  const data = new Float32Array(ROW * 4 * cap), tex = new THREE.DataTexture(data, ROW, cap, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true;
+  const hook = sh => { sh.uniforms.crowdBones = { value: tex };
+    sh.vertexShader = sh.vertexShader.replace('#include <batching_pars_vertex>', '#include <batching_pars_vertex>' + PARS)
+      .replace('#include <batching_vertex>', `#include <batching_vertex>
+        int crowdRow = int(getIndirectIndex(gl_DrawID)); mat4 crowdM = crowdBone(skinIndex.x, crowdRow) * skinWeight.x + crowdBone(skinIndex.y, crowdRow) * skinWeight.y + crowdBone(skinIndex.z, crowdRow) * skinWeight.z + crowdBone(skinIndex.w, crowdRow) * skinWeight.w;`)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = mat3(crowdM) * objectNormal;')
+      .replace('#include <begin_vertex>', 'vec3 transformed = (crowdM * vec4(position, 1.)).xyz;'); };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .88, side: THREE.DoubleSide, emissive: 0x100c12 }); mat.onBeforeCompile = hook; mat.customProgramCacheKey = () => 'villagers';
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }); depth.onBeforeCompile = hook; depth.customProgramCacheKey = () => 'villagersDepth';
+  let total = 0; VARIANTS.forEach((_, i) => { total += geometryOf(i).attributes.position.count; });
+  const mesh = new THREE.BatchedMesh(cap, total, 0, mat); mesh.name = 'villagers'; mesh.customDepthMaterial = depth; mesh.castShadow = mesh.receiveShadow = true; mesh.sortObjects = false; mesh.frustumCulled = false;
+  const geo = VARIANTS.map((_, i) => mesh.addGeometry(geometryOf(i))), white = new THREE.Color(1, 1, 1), slots = Array(cap).fill(null), near = new Uint8Array(cap), tint = new THREE.Color();
+  for (let i = 0; i < cap; i++) { const id = mesh.addInstance(geo[0]); mesh.setVisibleAt(id, false); mesh.setColorAt(id, white); }
+  const flames = new THREE.InstancedMesh(new THREE.ConeGeometry(.018, .07, 6).translate(0, .035, 0), new THREE.MeshBasicMaterial({ color: 0xffb552, fog: false }), cap); flames.name = 'villagers:lamps'; flames.count = 0; flames.frustumCulled = false;
+  scene.add(mesh, flames);
+  const pass = mesh.onBeforeRender; // only those near the player are drawn into the shadow map
+  mesh.onBeforeShadow = function (renderer, object, camera, shadowCamera, geometry, material) {
+    for (let i = 0; i < cap; i++) if (slots[i]?.visible && !near[i]) mesh.setVisibleAt(i, false);
+    pass.call(mesh, renderer, null, shadowCamera, geometry, material);
+    for (let i = 0; i < cap; i++) if (slots[i]?.visible && !near[i]) mesh.setVisibleAt(i, true);
+  };
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0), sc = V(), v = V();
+  return {
+    mesh, flames, max: cap,
+    add(variant) { const i = slots.indexOf(null); if (i < 0) return null; const w = createPerson(variant); w.slot = i; slots[i] = w; mesh.setGeometryIdAt(i, geo[variant]); const k = .86 + Math.random() * .2; mesh.setColorAt(i, tint.setRGB(k * (.97 + Math.random() * .06), k, k * (.95 + Math.random() * .1))); return w; },
+    remove(w) { if (slots[w.slot] !== w) return; slots[w.slot] = null; mesh.setVisibleAt(w.slot, false); },
+    commit(focus) {
+      let nf = 0, rows = 0;
+      for (let i = 0; i < cap; i++) {
+        const w = slots[i]; if (!w) continue; if (mesh.getVisibleAt(i) !== w.visible) mesh.setVisibleAt(i, w.visible); if (!w.visible) continue; rows++;
+        near[i] = !focus || (w.position.x - focus.x) ** 2 + (w.position.z - focus.z) ** 2 < shadowDistance * shadowDistance ? 1 : 0;
+        m.compose(w.position, q.setFromAxisAngle(up, w.yaw), sc.setScalar(w.scale)); mesh.setMatrixAt(i, m);
+        let k = i * ROW * 4; for (let b = 0; b < NB; b++) { // bone matrix times inverse bind, as three rows
+          const B0 = w.bones[b], Q = B0.quaternion, P = B0.position, t = BIND[b], x = Q.x, y = Q.y, z = Q.z, u = Q.w, s = B0.sy;
+          const a0 = 1 - 2 * (y * y + z * z), a1 = 2 * (x * y - u * z) * s, a2 = 2 * (x * z + u * y), b0 = 2 * (x * y + u * z), b1 = (1 - 2 * (x * x + z * z)) * s, b2 = 2 * (y * z - u * x), c0 = 2 * (x * z - u * y), c1 = 2 * (y * z + u * x) * s, c2 = 1 - 2 * (x * x + y * y);
+          data[k++] = a0; data[k++] = a1; data[k++] = a2; data[k++] = P.x - a0 * t[0] - a1 * t[1] - a2 * t[2];
+          data[k++] = b0; data[k++] = b1; data[k++] = b2; data[k++] = P.y - b0 * t[0] - b1 * t[1] - b2 * t[2];
+          data[k++] = c0; data[k++] = c1; data[k++] = c2; data[k++] = P.z - c0 * t[0] - c1 * t[1] - c2 * t[2];
+        }
+        if (w.lamp) { const pr = w.bones[B.prop]; v.set(0, .03, .115).applyQuaternion(pr.quaternion).add(pr.position).applyMatrix4(m); m.compose(v, q.identity(), sc.set(1, 1 + .3 * sin(w.clock * 23) + .15 * sin(w.clock * 37), 1)); flames.setMatrixAt(nf++, m); }
+      }
+      if (rows) tex.needsUpdate = true; mesh.visible = rows > 0; flames.visible = nf > 0; flames.count = nf; if (nf) flames.instanceMatrix.needsUpdate = true;
+    },
   };
 }
