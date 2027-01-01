@@ -111,3 +111,7 @@ intro:helen {} | intro:jab {} | intro:heart {rate} | intro:caught {}
 - villagers.js: `takeHit`, `bodies`, `litter(places, dark, open)` (the dead the army left before the player came). Emits `villager:died {villager, byHero}`, `villager:plead {villager}`.
 - combat.setBystanders(() => list): can be hit, never locked on to. game.js counts the dead for the ending.
 - soldier.js: a Greek turns on townspeople only when no Trojan is after the player nearby; without that rule the player dies twice as often.
+
+## Revision 4 (the cost to the Greeks)
+- game.js `HORSE_MEN` / `LATER_MEN`: the known men. fate 'lives' = draws back before he is killed (Menelaus, Diomedes, Neoptolemus, Epeius, Teucer); fate 'falls' = so too until `g.due` is set (Eurydamas in the streets, Anticlus in the market, Cyanippus at the palace), then Trojans prefer him and he can be killed near the hero. `fallen` keeps the dead across retries.
+- soldier-util.js GREEK_LOSS sets how fast companions die. Their bodies stay (14 at most besides the known men). Emits `army:died`; the ending counts all Greek dead and names the men from the horse.

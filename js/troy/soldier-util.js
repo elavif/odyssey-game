@@ -7,8 +7,8 @@ export const POISE = { thrust: 9, slash: 8, heavy: 24, bash: 20, shoot: 5 };
 export const HALF_ARC = { slash: 1.05, heavy: .7, bash: .75 };                          // a thrust is a narrow lane instead
 export const BREAKERS = new Set(['hamstring', 'throw', 'thrust2']);                      // the hero's blows that go through a shield
 export const CROWD = 3;
-export const AI_DAMAGE = .25, FAR_DAMAGE = .4;   // blows between soldiers; far from the hero they hurt even less, so that a battle waits for him
-const NAMES = ['Thoas', 'Antiklos', 'Meriones', 'Leonteus', 'Sthenelos', 'Thrasymedes', 'Eurypylos', 'Peneleos', 'Polypoites', 'Meges', 'Euryalos', 'Menestheus', 'Automedon', 'Alkimos', 'Eumelos', 'Idomeneus'];
+export const AI_DAMAGE = .25, FAR_DAMAGE = .4, GREEK_LOSS = 3.2;   // blows between soldiers; far from the hero they hurt even less, so that a battle waits for him. GREEK_LOSS: his companions must be seen to fall
+const NAMES = ['Thoas', 'Meriones', 'Leonteus', 'Sthenelos', 'Thrasymedes', 'Eurypylos', 'Peneleos', 'Polypoites', 'Meges', 'Euryalos', 'Menestheus', 'Automedon', 'Alkimos', 'Eumelos', 'Idomeneus'];
 let nextName = 0;
 export const greekName = () => NAMES[nextName++ % NAMES.length];
 

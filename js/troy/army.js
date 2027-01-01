@@ -81,7 +81,7 @@ export function createArmy({ scene, world, events = null, foes = () => [], victi
         const m = man[i], res = { dealt: 0, killed: false, staggered: false, crit: false, blocked: false }; if (!m.alive) return res;
         res.blocked = random() < .35; res.dealt = (hit.damage || 0) * (res.blocked ? .2 : 1); m.hp -= res.dealt;
         events?.emit('clash', { x: X[i], y: Y[i] + 1.2, z: Z[i], kind: res.blocked ? 'shield' : 'flesh' });
-        if (m.hp <= 0) { res.killed = true; m.alive = false; st[i] = DEAD; fell[i] = T; foe[i] = null; VX[i] = VZ[i] = 0; } return res;
+        if (m.hp <= 0) { res.killed = true; m.alive = false; events?.emit('army:died', {}); st[i] = DEAD; fell[i] = T; foe[i] = null; VX[i] = VZ[i] = 0; } return res;
       } };
   }
   function seek(i) {

@@ -217,13 +217,13 @@ export function createHud({ root, camera, events }) {
   function updateGreeks(dt, hero, greeks) {
     for (const m of marks) m.seen = 0;
     for (const g of greeks) {
-      if (!g.alive || g.removed) continue; const i = of(g), chief = g.role === 'menelaus', d = Math.hypot(g.position.x - hero.position.x, g.position.z - hero.position.z);
+      if (!g.alive || g.removed) continue; const i = of(g), chief = g.known, d = Math.hypot(g.position.x - hero.position.x, g.position.z - hero.position.z);
       if (d > 70 || !(d > 6 || (chief && i.named < 10) || behindWall(g, i, dt))) continue;
       const p = project(g.position.x, g.position.y + (g.height || 1.85) + 0.38, g.position.z); if (!p.vis) continue;
       let m = marks.find(q => q.soldier === g); if (!m) m = marks.find(q => !q.soldier || !q.soldier.alive || !greeks.includes(q.soldier)); if (!m) continue;
       m.soldier = g; m.seen = 1; if (chief) i.named += dt;
       move(m.e, p.x, Math.max(H * 0.05, p.y), ` scale(${(d < 15 ? 1 : Math.max(0.62, 1 - (d - 15) * 0.012)).toFixed(2)})`);
-      cls(m.e, 'off', false); text(m.l, chief ? (i.named < 10 ? 'Menelaus, king of Sparta' : 'Menelaus') : '');
+      cls(m.e, 'off', false); text(m.l, !chief ? '' : g.role === 'menelaus' && i.named < 10 ? 'Menelaus, king of Sparta' : g.fate === 'falls' || i.named < 10 || g.role === 'menelaus' ? g.name : '');
     }
     for (const m of marks) if (!m.seen) { cls(m.e, 'off', true); if (m.soldier?.removed) m.soldier = null; }
   }

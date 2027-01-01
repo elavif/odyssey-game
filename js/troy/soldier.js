@@ -5,7 +5,7 @@ import { HUMAN_ACTIONS, SOLDIERS } from '../core/config.js';
 import { clamp, damp, moveOnGround, turnToward, wrapAngle } from '../core/physics.js';
 import { createSoldierModel } from './soldierModel.js';
 import { createTroyNav } from './nav.js';
-import { AI_DAMAGE, ATTACKS, BREAKERS, COMMIT, CROWD, FAR_DAMAGE, HALF_ARC, POISE, greekName, hear, inLane, lineClear, noise, poolFor } from './soldier-util.js';
+import { AI_DAMAGE, ATTACKS, BREAKERS, COMMIT, CROWD, FAR_DAMAGE, GREEK_LOSS, HALF_ARC, POISE, greekName, hear, inLane, lineClear, noise, poolFor } from './soldier-util.js';
 import { createWatch } from './soldier-watch.js';
 
 const SHOUT = 1.6;      // seconds a man needs to wake the city
@@ -16,8 +16,9 @@ const melee = s => ATTACKS.has(s.action) && s.action !== 'shoot';
 let nextId = 100000;   // far from the ids of giants
 const way = { x: 0, z: 0 }, muzzle = new THREE.Vector3(), aim = new THREE.Vector3();
 
-export function createSoldier({ scene, world, combat, events, missiles, faction = 'trojan', role = 'spearman', x = 0, z = 0, yaw = 0, seed = Math.floor(Math.random() * 1e6), asleep = false, name }) {
+export function createSoldier({ scene, world, combat, events, missiles, faction = 'trojan', role = 'spearman', x = 0, z = 0, yaw = 0, seed = Math.floor(Math.random() * 1e6), asleep = false, name, fate = null }) { // fate 'lives': he draws back before he is killed; 'falls': so too, until g.due is set
   const startYaw = yaw;
+  const spared = () => noble || fate === 'lives' || fate === 'falls' && !(g.due && heroD < 20); // a known man does not die out of sight
   const K = SOLDIERS[role], greek = faction === 'greek', boss = !!K.boss, noble = role === 'menelaus', sturdy = boss || noble || role === 'captain', archer = role === 'archer';
   const model = createSoldierModel({ faction, role, seed }), nav = createTroyNav(world), pool = poolFor(events);
   const pose = { speed: 0, moveX: 0, moveZ: 0, turn: 0, action: null, t: 0, guard: 0, aimPitch: 0, draw: 0, alert: 0, elapsed: Math.random() * 10 };
@@ -44,7 +45,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
   const g = {
     id: nextId++, kind: role, human: true, faction, role, boss, name: name || (greek && !noble ? greekName() : K.name), position, yaw, radius: RADIUS, height: 1.85,
     hp: K.hp, maxHp: K.hp, poise: K.poise, maxPoise: K.poise, state: 'idle', action: null, t: 0, alive: true, downed: false, removed: false, disposed: false,
-    hitSpheres: model.hitSpheres, model, target: null, engaged: false, asleep: false, hiding: false, withdrawn: false, mind: asleep ? 'asleep' : 'alert', aware: 0, guard: 0, kleos: K.kleos,
+    hitSpheres: model.hitSpheres, model, target: null, engaged: false, fate, known: !!fate || noble, due: false, rest: greek ? 150 : CORPSE, asleep: false, hiding: false, withdrawn: false, mind: asleep ? 'asleep' : 'alert', aware: 0, guard: 0, kleos: K.kleos,
     get aggroed() { return alert && g.alive; }, get phase() { return phase; },
     takeHit, update, dispose,
     wake() { if (g.asleep && g.alive) { g.asleep = false; wakeT = -1; setAction('wake'); if (g.mind === 'asleep') g.mind = watching ? 'calm' : 'alert'; } },
@@ -114,14 +115,14 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     const ai = !!hit.by && !hit.by.cameraYaw && hit.attack !== 'takedown' && hit.by !== hero, ranged = hit.weapon === 'bow' || hit.attack === 'throw', head = hit.part === 'head', leg = hit.part === 'legL' || hit.part === 'legR';
     const down = g.downed, asleepNow = g.asleep || watching && g.mind !== 'alert' || g.action === 'wake' && g.t < 0.35, p = hit.point || position;
     let mul = ranged ? (head ? (ai ? 1.3 : boss ? 1.6 : sturdy ? 2 : 3.2) : hit.attack === 'throw' ? 1.5 : leg ? 0.85 : 1) : 1, poise = (hit.poise || 0) * (ai ? 0.6 : 1);
-    if (ai) mul *= AI_DAMAGE * (heroD > 28 ? FAR_DAMAGE : 1);
+    if (ai) mul *= AI_DAMAGE * (heroD > 28 ? FAR_DAMAGE : 1) * (greek && !noble ? (g.due ? GREEK_LOSS * 2.5 : GREEK_LOSS) : 1);
     if (down) mul *= 1.5; if (asleepNow) mul *= 3;
     const facing = hit.dir ? Math.abs(wrapAngle(Math.atan2(-hit.dir.x, -hit.dir.z) - g.yaw)) : 0;
     let blocked = K.shield && g.guard > 0.55 && facing < 1.15 && !down && !asleepNow && (!g.action || g.action === 'block' || g.action === 'shout' || covered()) && !(ranged && (head || leg)), broken = false;
     if (blocked && !ai && BREAKERS.has(hit.attack)) { blocked = false; broken = true; guardOff = 1.6; g.guard = 0; poise *= 1.6; }
     const poke = blocked && !ai && hit.attack === 'thrust1'; // a spear finds its way past the rim
     if (blocked) { mul *= ai ? 0.25 : poke ? 0.5 : ranged ? 0.1 : 0; poise *= ai ? 1.9 : hit.attack === 'slash3' ? 1.2 : 0.6; }
-    const dealt = Math.max(0, (hit.damage || 0) * mul), floor = noble ? g.maxHp * 0.25 : 0;
+    const dealt = Math.max(0, (hit.damage || 0) * mul), floor = spared() ? g.maxHp * 0.25 : 0;
     res.dealt = dealt; res.blocked = blocked && !poke; res.crit = !blocked && ((ranged && head) || down || asleepNow);
     g.hp = Math.max(floor, g.hp - dealt); sinceHit = 0; flash = Math.max(flash, blocked ? 0.2 : ai ? 0.35 : 0.8);
     if (ai || blocked || broken) events.emit('clash', { x: p.x, y: p.y ?? position.y + 1.2, z: p.z, kind: blocked || broken ? 'shield' : 'flesh' });
@@ -136,7 +137,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     }
     if (!ai && hero) { provoked = 14; unseenT = 0; forgetT = 0; lastX = hero.position.x; lastZ = hero.position.z; guardOn = true; guardT = 1.5; if (g.target !== hero && !g.asleep) { g.target = null; tick = 0; } }
     if (watching) spotted(true); else notice();
-    if (noble && g.hp <= g.maxHp * 0.27 && !g.withdrawn) { g.withdrawn = true; g.target = null; g.engaged = false; }
+    if (spared() && g.hp <= g.maxHp * 0.27 && !g.withdrawn) { g.withdrawn = true; g.target = null; g.engaged = false; }
     if (boss) { const due = g.hp <= g.maxHp * 0.3 ? 2 : g.hp <= g.maxHp * 0.6 ? 1 : 0; if (due > phase) phaseDue = true; }
     if (down || g.action === 'rise') return res;
     g.poise -= poise * (head && ranged ? 1.5 : 1) * (asleepNow ? 2 : 1);
@@ -209,7 +210,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     else if (e.asleep) return order.type === 'attack' && d < 20;
     if (e.withdrawn) return false;
     if (order.type === 'attack' || (isHero && provoked > 0)) return true;
-    if (d < 8) return true;                                     // never past an enemy who is right beside him
+    if (d < (g.due ? 16 : 8) || e.due && d < 16) return true;                                     // never past an enemy who is right beside him
     if (order.type === 'follow') { const h = hero ? Math.hypot(e.position.x - hero.position.x, e.position.z - hero.position.z) : 0; return h < (e === g.target ? 20 : 16) && d < 24; }
     if (order.type === 'goto' && !arrived) return d < 9;
     return d < SIGHT && Math.hypot(e.position.x - order.x, e.position.z - order.z) < order.r + (greek ? 6 : 16);
@@ -223,7 +224,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     let s = d;
     if (!nav.clear(position.x, position.z, e.position.x, e.position.z)) { s = nav.distance(position.x, position.z, e.position.x, e.position.z); if (s === Infinity || (order.type !== 'attack' && s > 38)) return Infinity; }
     const n = crowd(e, isHero), most = isHero ? (archer ? maxBows : maxMelee + (inWar ? 0 : 1)) : CROWD;
-    return s + n * (isHero ? 1.2 : 3) + (n >= most ? (isHero ? 14 : 40) : 0) - (e === g.target ? 3 : 0) - (isHero ? (!inWar ? 5 : hero.weapon === 'bow' ? 9 : 0) + clamp(provoked, 0, 6) : 0) + (e.downed && !isHero ? -1.5 : 0);
+    return s + n * (isHero ? 1.2 : 3) + (n >= most ? (isHero ? 14 : 40) : 0) - (e === g.target ? 3 : 0) - (isHero ? (!inWar ? 5 : hero.weapon === 'bow' ? 9 : 0) + clamp(provoked, 0, 6) : 0) + (e.downed && !isHero ? -1.5 : 0) - (e.due ? 9 : 0);
   }
   function look() {
     if (greek || !hero || !hero.alive) { sees = false; return; }
@@ -360,7 +361,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     let ax = 0, az = 0, near = 99;
     for (const e of foes) if (e.alive && !e.asleep) { const dx = position.x - e.position.x, dz = position.z - e.position.z, d = Math.hypot(dx, dz) || 1; near = Math.min(near, d); if (d < 12) { ax += dx / d / d; az += dz / d / d; } }
     if (near < 9) { const a = Math.atan2(ax, az); step(a, K.run * 0.7); faceYaw = a + Math.PI; }
-    if (g.hp >= g.maxHp * 0.6) g.withdrawn = false;
+    if (g.hp >= g.maxHp * 0.6 || g.due) g.withdrawn = false;
   }
   function idle(d, dt) {
     const off = Math.hypot(goalX - position.x, goalZ - position.z);
@@ -371,7 +372,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     }
     moving = false; g.state = 'idle';
     if ((lookT -= dt) < 0) { lookT = rnd(2.5, 6); lookYaw = (order.type === 'follow' ? pool.fan.yaw : yaw) + rnd(-0.8, 0.8); }
-    faceYaw = lookYaw; turnRate = 2; if (sinceHit > 6) g.hp = Math.min(g.maxHp, g.hp + 2 * dt);
+    faceYaw = lookYaw; turnRate = 2; if (sinceHit > 6 && !g.due) g.hp = Math.min(g.maxHp, g.hp + 2 * dt);
   }
   /** He strikes from behind his shield: until the blow is on its way he is still covered (not in the big two-step blow). */
   const covered = () => ATTACKS.has(g.action) && g.action !== 'heavy' && g.action !== 'shoot' && !committed;
@@ -436,7 +437,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     } else if (g.alive) g.state = 'idle';
     if (watching && !frozen && g.alive) night(dt);
     guarding(T, d, dt);
-    if (g.action === 'die' && g.t >= 1 && (corpseT += ctx.alarm === false && corpseT < CORPSE ? dt * 0.03 : dt) > CORPSE + SINK) { g.removed = true; g.model.root.visible = false; return; }
+    if (g.action === 'die' && g.t >= 1 && (corpseT += ctx.alarm === false && corpseT < g.rest ? dt * 0.03 : dt) > g.rest + SINK) { g.removed = true; g.model.root.visible = false; return; }
     move(dt); sync(dt, T, d);
   }
   const drawing = () => !!hero && (hero.aiming || hero.action === 'throw' || hero.draw > 0);
@@ -499,7 +500,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     pose.moveX = damp(pose.moveX, (rx * c - rz * s) * k, 14, dt); pose.moveZ = damp(pose.moveZ, (rx * s + rz * c) * k, 14, dt); pose.speed = Math.hypot(pose.moveX, pose.moveZ);
   }
   function sync(dt, T, d) {
-    const root = model.root; root.position.copy(position); if (corpseT > CORPSE) root.position.y -= 0.9 * (corpseT - CORPSE) / SINK; root.rotation.y = g.yaw;
+    const root = model.root; root.position.copy(position); if (corpseT > g.rest) root.position.y -= 0.9 * (corpseT - g.rest) / SINK; root.rotation.y = g.yaw;
     pose.turn = damp(pose.turn, wrapAngle(g.yaw - lastYaw) / dt, 10, dt); lastYaw = g.yaw;
     pose.action = g.action; pose.t = g.t; pose.guard = g.guard; pose.alert = damp(pose.alert, watching ? (g.mind === 'calm' ? 0.1 : 1) : T || g.withdrawn ? 1 : alert && !greek ? 0.5 : 0.15, 4, dt);
     const shot = g.action === 'shoot', k = shot ? g.t / HUMAN_ACTIONS.shoot.impact : 0;
