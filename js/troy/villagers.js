@@ -11,8 +11,8 @@ import { lightAt } from './layout.js';
 import { createEscape, STREET_FIRES } from './villagers-path.js';
 
 export { prewarmVillagerModels };
-export const MAX_VILLAGERS = 40, MAX_BODIES = 24;
-const LIE = 30; // seconds a body lies in the street
+export const MAX_VILLAGERS = 40, MAX_BODIES = 80;
+const LIE = 120; // seconds a body lies in the street
 const SEE = 14, HEAR = 9, RADIUS = .34, IN = 1.12;             // IN: how far behind the front of the house they disappear
 const ADULTS = VARIANTS.map((v, i) => v.kind === 'elder' || v.only ? -1 : i).filter(i => i >= 0), ELDERS = VARIANTS.map((v, i) => v.kind === 'elder' && !v.only ? i : -1).filter(i => i >= 0);
 const BLOWS = new Set(['thrust', 'slash', 'heavy', 'bash', 'shoot']);
@@ -76,12 +76,21 @@ export function createVillagers({ scene, world, events, city }) {
     res.killed = true; v.alive = false; const i = list.indexOf(v); if (i >= 0) list.splice(i, 1);
     const m = v.mate; if (m) { v.mate = m.mate = null; m.role = v.role = null; m.plan = 0; if (m.calm) startle(m, v.position.x, v.position.z, .1, .4); }
     const a = hit.dir ? atan2(hit.dir.x, hit.dir.z) : v.yaw, fwd = Math.abs(wrapAngle(a - v.yaw)) < PI / 2; v.yaw = a + (fwd ? 0 : PI) + range(-.35, .35); v.s.side = fwd ? 1 : -1; v.s.speed = 0; v.s.anim = 'die'; v.s.t = 0; v.t = 0; v.state = 'dead';
-    while (bodies.length >= MAX_BODIES) { const b = bodies.shift(); b.removed = true; crowd.remove(b.model); } bodies.push(v);
+    while (bodies.length >= MAX_BODIES) { const [b] = bodies.splice(max(0, bodies.findIndex(b => !b.stay)), 1); b.removed = true; crowd.remove(b.model); } bodies.push(v);
     events.emit('villager:died', { villager: v, byHero: !hit.by || hit.by === hero }); return res;
   }
   function lie(dt) {
     for (let i = bodies.length - 1; i >= 0; i--) { const v = bodies[i]; v.t += dt; v.model.yaw = v.yaw; if (v.t < 1.6) { v.s.t = min(1, v.t / .95); v.model.animate(v.s, dt); }
-      if (v.t > LIE) { v.position.y -= dt * .35; if (v.t > LIE + 1.2) { v.removed = true; crowd.remove(v.model); bodies.splice(i, 1); } } }
+      if (v.t > LIE && !v.stay) { v.position.y -= dt * .35; if (v.t > LIE + 1.2) { v.removed = true; crowd.remove(v.model); bodies.splice(i, 1); } } }
+  }
+  /** The army has been here already: n dead lie around each place, where the player does not see them appear. */
+  function litter(places, dark = false, open = escape.isOpen) { // dark: the screen is black, so they may lie in plain view
+    for (const [x, z, n, r] of places) for (let k = 0, tries = 0; k < n && tries < 60; tries++) {
+      if (bodies.length >= MAX_BODIES - 24) return; const a = random() * PI * 2, d = r * Math.sqrt(random()), px = x + sin(a) * d, pz = z + cos(a) * d;
+      if (!open(px, pz) || (!dark && heroDist(px, pz) < 32 && inView(px, pz)) || heroDist(px, pz) < 2.5 || bodies.some(b => hypot(b.position.x - px, b.position.z - pz) < 1.3)) continue;
+      const v = make(pickVariant(random() < .25 ? ELDERS : ADULTS), px, pz, random() * PI * 2); if (!v) return;
+      list.splice(list.indexOf(v), 1); v.alive = v.calm = false; v.stay = true; v.state = 'dead'; v.t = 1; v.s.anim = 'die'; v.s.side = random() < .6 ? 1 : -1; v.s.t = 1; for (let q = 0; q < 12; q++) v.model.animate(v.s, .1); v.model.yaw = v.yaw; bodies.push(v); k++;
+    }
   }
   function aimSpheres(v) { const low = v.state === 'cower' || v.state === 'sit' || v.state === 'stumble', p = v.position; v.hitSpheres[0].center.set(p.x, p.y + (low ? .5 : 1.05), p.z); v.hitSpheres[1].center.set(p.x, p.y + (low ? .95 : 1.52) * v.model.scale, p.z); }
   function go(v, state) { v.state = state; v.t = 0; }
@@ -197,7 +206,7 @@ export function createVillagers({ scene, world, events, city }) {
       case 'stroll': if (follow(v, dt, 1.15) || v.t > 7) go(v, 'idle'); break;
       case 'notice': { step(v, dt, 0, 0); s.anim = 'idle'; lookYaw = lookAt(v, v.fromX, v.fromZ); if (v.t > v.wait * .5) turn(v, v.fromX, v.fromZ, 5, dt); if (v.t > v.wait) { go(v, 'gasp'); v.wait = range(.35, .75); scream(v); } break; }
       case 'gasp': { step(v, dt, 0, 0); s.anim = 'gasp'; s.t = clamp(v.t / .8, 0, 1); turn(v, v.fromX, v.fromZ, 7, dt);
-        if (v.t > v.wait) { if (v.nerve < .16 && D > 3 && D < 8 && !partner) { go(v, 'cower'); v.wait = range(1.2, 2.4); } else flee(v); } break; }
+        if (v.t > v.wait) { if (v.nerve < (calmMode ? .16 : .34) && D > 3 && D < 14 && !partner) { go(v, 'cower'); v.wait = range(2, 4.5); } else flee(v); } break; }
       case 'flee': {
         if ((v.role === 'helper' || v.role === 'led') && partner) { helper(v, partner, dt); break; }
         if ((v.plan -= dt) <= 0 && !planned) { flee(v); if (v.state !== 'flee') break; }
@@ -219,7 +228,7 @@ export function createVillagers({ scene, world, events, city }) {
         if ((v.plan -= dt) <= 0 && !planned) { if (plan(v)) go(v, 'flee'); else { setThreats(false); escape.away(p.x, p.z, threats, nThreats, hx(), hz(), 7, v.path); v.node = 0; } } break;
       }
       case 'cower': {
-        step(v, dt, 0, 0); s.anim = 'cower'; turn(v, 2 * p.x - hx(), 2 * p.z - hz(), 2.5, dt); if (v.t > .5) scream(v);
+        step(v, dt, 0, 0); s.anim = 'cower'; if (D < 9 && v.t > .6 && !v.pled && sees(v, hx(), hz())) { v.pled = true; events.emit('villager:plead', { villager: v }); } turn(v, 2 * p.x - hx(), 2 * p.z - hz(), 2.5, dt); if (v.t > .5) scream(v);
         const receding = still > .6 || v.lastD < D - .002; v.lastD = D; if (receding && D > 4.5) v.wait -= dt * 1.2;
         if (v.t > v.wait && (D > 2.4 || v.t > v.wait + 3.5) && !planned) { v.brave = 6; flee(v); }                      // now or never: run past
         break;
@@ -349,5 +358,5 @@ export function createVillagers({ scene, world, events, city }) {
   }
   function clear() { calmMode = false; density = 0; inSight = 0; wokeAt = -99; for (const v of list) if (!v.removed) remove(v); list.length = 0; for (const b of bodies) { b.removed = true; crowd.remove(b.model); } bodies.length = 0; fights.length = 0; doorState.forEach((d, i) => { if (d.v || d.sent) city?.openDoor?.(i, 0); d.v = d.sent = d.want = 0; d.users = 0; }); crowd.commit(null); }
 
-  return { list, bodies, spawn, flood, setDensity, setCalm, update, clear, /** can the player see this place past the houses? */ sight: (x, z) => escape.los(hx(), hz(), x, z), get inSight() { return inSight; } };
+  return { list, bodies, litter, spawn, flood, setDensity, setCalm, update, clear, /** can the player see this place past the houses? */ sight: (x, z) => escape.los(hx(), hz(), x, z), get inSight() { return inSight; } };
 }

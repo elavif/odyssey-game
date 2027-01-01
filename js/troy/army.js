@@ -8,7 +8,7 @@ import { createTroyNav } from './nav.js';
 
 const N = 420, SPEED = RUN.speed, FLOW = 12, NEAR = 17, KEEP = 1.5; // men; m/s; men per second through the gate; metres of the detailed figures; distance to the hero
 const OFF = 0, WAIT = 1, CHEER = 2, RUNS = 3, FIGHT = 4, DEAD = 5;
-const SPOT = 9, PER_FOE = 2, MAX_FIGHTS = 22, PER_VICTIM = 1, MAX_HUNTS = 3, BLOW = 1.1, LIE = 16; // metres at which he sees a foe; men on one foe; seconds
+const SPOT = 9, PER_FOE = 2, MAX_FIGHTS = 26, PER_VICTIM = 1, MAX_HUNTS = 20, BLOW = 1.1, LIE = 16; // metres at which he sees a foe; men on one foe; seconds
 /** where the river runs to. w: share of the men */
 const GOALS = [[-27, -81, 5], [27, -81, 5], [-33, -62, 2.5], [33, -62, 2.5], [-30, -40, 3], [30, -40, 3], [-33.5, 12, .8], [28, 14, .7]];
 /** out-of-the-way places where later groups come from */
@@ -87,7 +87,7 @@ export function createArmy({ scene, world, events = null, foes = () => [], victi
   function seek(i) {
     const x = X[i], z = Z[i]; let best = null, bd = SPOT;
     if (fights < MAX_FIGHTS) for (const o of foes()) { if (!open(o)) continue; const d = hypot(o.position.x - x, o.position.z - z) + (onFoe.get(o) || 0) * 1.5; if (d < bd && (onFoe.get(o) || 0) < PER_FOE && nav.clear(x, z, o.position.x, o.position.z)) { bd = d; best = o; } }
-    if (!best && hunts < MAX_HUNTS && wish[i] > .7) { bd = 7; for (const o of victims()) { if (!open(o) || (onFoe.get(o) || 0) >= PER_VICTIM) continue; const d = hypot(o.position.x - x, o.position.z - z); if (d < bd && nav.clear(x, z, o.position.x, o.position.z)) { bd = d; best = o; } } }
+    if (!best && hunts < MAX_HUNTS && wish[i] > .25) { bd = 11; for (const o of victims()) { if (!open(o) || (onFoe.get(o) || 0) >= PER_VICTIM) continue; const d = hypot(o.position.x - x, o.position.z - z) + (hypot(o.position.x - fx, o.position.z - fz) > 28 ? 6 : 0); if (d < bd && nav.clear(x, z, o.position.x, o.position.z)) { bd = d; best = o; } } }
     if (!best) return false;
     foe[i] = best; onFoe.set(best, (onFoe.get(best) || 0) + 1); if (best.villager) hunts++; else fights++;
     if (st[i] !== FIGHT) { const m = man[i] || soldier(i); if (!m.alive) m.hp = 55 + random() * 30; m.alive = true; m.removed = false; rest[i] = random() * .4; blow[i] = -1; }

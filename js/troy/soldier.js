@@ -31,7 +31,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
   let order = { type: greek ? 'follow' : 'hold', x: position.x, z: position.z, r: greek ? 8 : 14 }, arrived = false;
   let watching = false, raised = false, raiseT = -1, hiding = false, feint = false, maxMelee = 4, maxBows = 2, beat = 0.38, heroD = 0, slept = 0, animT = 0;
   let time = pool.clock, tick = Math.random() * 0.2, hero = null, friends = [], foes = [], victims = null;
-  const bloody = Math.random() < 0.4; // not every man turns on the townspeople
+  const bloody = Math.random() < 0.75; // not every man turns on the townspeople
   let vx = 0, vz = 0, kx = 0, kz = 0, wantX = 0, wantZ = 0, faceYaw = yaw, turnRate = 7, lastYaw = yaw;
   let dur = 1, committed = false, fired = false, slow = 1, stepIn = 0;
   let next = pickAttack(), cd = rnd(0.1, 0.9), chain = 0, backT = 0, side = Math.random() < 0.5 ? 1 : -1, sideT = rnd(1, 3), nearT = 0, laneT = 0, closeT = 0;
@@ -245,7 +245,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     let best = greek ? null : hero, bs = greek || !hero ? Infinity : score(hero, true);
     if (bs === Infinity) best = null;
     for (const e of foes) { const s = score(e, false); if (s < bs) { bs = s; best = e; } }
-    if (victims && bs > 11 && bloody) { let vd = 5; for (const e of victims) if (e.alive && e.model.visible && !(e.state === 'inside' || e.state === 'enter')) { const d = Math.hypot(e.position.x - position.x, e.position.z - position.z) - (e === g.target ? 2 : 0); if (d < vd && crowd(e, false) < 1 && nav.clear(position.x, position.z, e.position.x, e.position.z)) { vd = d; best = e; } } }
+    if (victims && bs > 16 && bloody && !foes.some(e => e.alive && e.target === hero && Math.hypot(e.position.x - hero.position.x, e.position.z - hero.position.z) < 20)) { /* his comrade comes first */ let vd = 9; for (const e of victims) if (e.alive && e.model.visible && !(e.state === 'inside' || e.state === 'enter')) { const d = Math.hypot(e.position.x - position.x, e.position.z - position.z) - (e === g.target ? 2 : 0); if (d < vd && crowd(e, false) < 1 && nav.clear(position.x, position.z, e.position.x, e.position.z)) { vd = d; best = e; } } }
     if (best !== g.target) {
       const had = !!g.target; g.target = best; if (best && best === hero) { guardOn = true; guardT = rnd(1.5, 3); } g.engaged = false; navT = 0; nearT = 0;
       if (best && !had && Math.hypot(best.position.x - position.x, best.position.z - position.z) > 9) shout(0.15);

@@ -11,8 +11,8 @@ Night. The Trojans have pulled the wooden horse into their city and feasted. Ody
 3. **The gate**: fight down to the Scaean Gate (south) and open it (hold E at the winch). The Greek army comes in.
 4. **The streets**: fight back north up the main street and through the market. Trojan soldiers resist, houses burn, villagers run away.
 5. **The house of Deiphobus**: with Menelaus beside him, Odysseus fights Prince Deiphobus in the court at the north end.
-Greeks fight on the player's side. Villagers are unarmed adults and old people who flee into houses; they cannot be hurt by anyone
-(they are in no target list), and there are no children, no corpses of villagers and no cruelty toward them.
+Greeks fight on the player's side. Villagers are unarmed adults and old people who flee into houses. Since revision 3 the player
+and the Greeks can kill them (never children, no gore, no glory for it); the player should be shocked and wonder whether this is the right side.
 
 ## Look
 Night: deep blue moonlight from the south-west, readable (not black), against warm firelight that grows as the city burns. Lower-town houses:
@@ -105,3 +105,9 @@ A sword swing can hurt at most 2 men (combat.strikeGiants gets `maxTargets`). Or
 ## New events
 hero:sneak {on} | hero:takedown {soldier} | soldier:suspicious {soldier} | soldier:spotted {soldier} (starts the shout) | soldier:calm {soldier} | troy:alarm {soldier?} | troy:army {} (the charge begins)
 intro:helen {} | intro:jab {} | intro:heart {rate} | intro:caught {}
+
+## Revision 3 (the sack)
+- army.js: runners who see a Trojan (9 m) or a townsman stop and fight; `army.fighters` are the foes Trojans get on top of `greeks`. Caps: MAX_FIGHTS, MAX_HUNTS, PER_FOE.
+- villagers.js: `takeHit`, `bodies`, `litter(places, dark, open)` (the dead the army left before the player came). Emits `villager:died {villager, byHero}`, `villager:plead {villager}`.
+- combat.setBystanders(() => list): can be hit, never locked on to. game.js counts the dead for the ending.
+- soldier.js: a Greek turns on townspeople only when no Trojan is after the player nearby; without that rule the player dies twice as often.
