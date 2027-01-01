@@ -437,9 +437,20 @@ const UPPER = new Set(['drink', 'hurt', 'shoot', 'pickup', 'throw']); // legs ma
 
 // Troy: loops driven by distance. s.t is the phase; advance it by metres / CRAWL_STRIDE or metres / CLIMB_STEP and hands and knees do not slip.
 export const CRAWL_STRIDE = .66, CLIMB_STEP = .5, ROPE_AHEAD = .3; // the rope hangs ROPE_AHEAD in front of the root while climbing
-const LOOPS = new Set(['crawl', 'climb']), LOOP_DUTY = .62;
+const LOOPS = new Set(['crawl', 'climb', 'hush']), LOOP_DUTY = .62;
 /** one hand or knee: place along the travel (-.5 .. .5) and lift (0 .. 1) at phase u */
 function gait(u, out) { u -= Math.floor(u); if (u < LOOP_DUTY) { out[0] = .5 - u / LOOP_DUTY; out[1] = 0; } else { const k = (u - LOOP_DUTY) / (1 - LOOP_DUTY); out[0] = smooth(k) - .5; out[1] = sin(PI * k) ** 1.3; } return out; }
+
+export const HUSH_MOUTH = [-.5, .7, .42]; // where the hand is in the action 'hush', from the root
+const SNEAK_DROP = .27;
+// From behind: step in, left hand over the mouth, one short thrust (t .45), and let him down without a sound. The man stands about .6 m ahead.
+const TAKEDOWN = [0, pose(FENCE, { hp: [0, -.3, -.06], hr: [.25, 0, 0], cr: [.5, 0, 0], hd: [.1, 0, 0], rp: [-.34, -.36, .05], rd: [.1, .1, 1], lp: [.25, -.25, .3] }),
+  .22, pose(FENCE, { hp: [0, -.1, .1], hr: [.1, -.2, 0], cr: [.12, -.25, 0], hd: [.05, 0, 0], lp: [.1, .1, .5], lo: [1, -.3, -.1], ld: [-.9, .3, .1], lu: [0, 0, 1], rp: [-.36, -.32, -.16], rd: [.12, .2, 1], ro: [-.6, -.3, -1], fl: [.15, .04, .32, 0, -.1, .1] }),
+  .36, pose(FENCE, { hp: [0, -.08, .18], hr: [.05, -.3, 0], cr: [.02, -.4, 0], hd: [.1, .1, 0], lp: [.03, .13, .43], lo: [1, -.3, -.1], ld: [-1, .25, 0], lu: [0, 0, 1], rp: [-.34, -.3, -.2], rd: [.16, .25, 1], ro: [-.6, -.3, -1], fl: [.15, 0, .42, 0, 0, .1] }),
+  .45, pose(FENCE, { hp: [0, -.1, .22], hr: [.08, .15, 0], cr: [.06, .2, 0], hd: [.15, -.1, .1], lp: [.0, .12, .37], lo: [1, -.3, -.1], ld: [-1, .25, 0], lu: [0, 0, 1], rp: [-.16, -.26, .22], rd: [.14, .3, 1], ro: [-.8, -.5, -.6], fl: [.15, 0, .42, 0, 0, .1], fr: [-.16, 0, -.24, -.5, .5, .1] }),
+  .6, pose(FENCE, { hp: [0, -.16, .18], hr: [.1, .1, 0], cr: [.12, .15, 0], hd: [.25, -.1, .1], lp: [.02, .06, .38], lo: [1, -.4, -.1], ld: [-1, .2, 0], lu: [0, 0, 1], rp: [-.17, -.28, .2], rd: [.14, .25, 1], ro: [-.8, -.5, -.6], fl: [.15, 0, .42, 0, 0, .1], fr: [-.16, 0, -.24, -.5, .5, .1] }),
+  .82, pose(FENCE, { hp: [0, -.42, .06], hr: [.4, 0, 0], cr: [.75, .05, 0], hd: [.5, 0, 0], lp: [.12, -.34, .44], lo: [1, -.3, -.4], ld: [-.8, .2, .5], rp: [-.34, -.34, .1], rd: [-.1, .0, 1], ro: [-.8, -.3, -.8], fl: [.16, 0, .36, 0, 0, .2], fr: [-.16, 0, -.28, -.4, .7, .2] }),
+  1, pose(FENCE, { hp: [0, -.33, -.04], hr: [.28, 0, 0], cr: [.52, 0, 0], hd: [.1, 0, 0], rp: [-.34, -.36, .1], rd: [.12, .12, 1], lp: [.3, -.34, .3] })];
 
 // ---------------------------------------------------------------- the model
 export function createHeroModel() {
@@ -550,8 +561,8 @@ export function createHeroModel() {
   function animate(s, dt) {
     dt = max(0, dt || 0); if (s.weapon && s.weapon !== weapon) setWeapon(s.weapon);
     const el = s.elapsed || 0, action = s.dead ? 'die' : s.action || null, t = s.dead && s.action !== 'die' ? 1 : clamp(s.t || 0, 0, 1);
-    const loop = LOOPS.has(action); if (loop) { lowKind = action; lowW = first ? 1 : min(1, lowW + dt / .35); } else if (lowW > 0) lowW = max(0, lowW - dt / .35);
-    for (const k in W) { const to = k === weapon && !loop ? 1 : 0; W[k] = first ? to : clamp(W[k] + Math.sign(to - W[k]) * dt / .2, 0, 1); }
+    const loop = LOOPS.has(action); if (loop) { lowKind = action === 'climb' ? 'climb' : 'crawl'; lowW = first ? 1 : min(1, lowW + dt / .35); } else if (lowW > 0) lowW = max(0, lowW - dt / .35);
+    for (const k in W) { const to = action === 'takedown' ? (k === 'sword' ? 1 : 0) : k === weapon && !loop ? 1 : 0; W[k] = first ? to : clamp(W[k] + Math.sign(to - W[k]) * dt / .2, 0, 1); }
     // speeds
     let mx = s.moveX || 0, mz = s.moveZ || 0, m = hypot(mx, mz); const speed = s.speed ?? m; if (m > .05) { mx /= m; mz /= m; mvx = damp(mvx, mx, 14, dt); mvz = damp(mvz, mz, 14, dt); } else if (speed > .05) { mvx = damp(mvx, 0, 14, dt); mvz = damp(mvz, 1, 14, dt); }
     const ml = hypot(mvx, mvz) || 1; mx = mvx / ml; mz = mvz / ml; sp = first ? speed : damp(sp, speed, 14, dt); const moving = smooth(sp / 1.1), run = smooth((sp - 2.6) / 2.6), spr = smooth((sp - 6.4) / 2.2);
@@ -594,19 +605,21 @@ export function createHeroModel() {
       mixTo(p, q, aimW, 12, 18); mixTo(p, q, aimW, 30, 59); p[10] = lerp(p[10], lerp(p[10], q[13] * .5, 1 - moving * .6), aimW);
       if (moving < 1) { mixTo(p, weapon === 'spear' ? HURL1 : WIDE, aimW * (1 - moving), LEG[0], LEG[1]); p[7] = lerp(p[7], -.085, aimW * (1 - moving)); }
     }
+    const sn = clamp(s.sneak || 0, 0, 1); if (sn > 0) sneakLow(p, smooth(sn), moving, gw, al);
     skin.visible = false;
     // actions
     if (action) {
       const a = act, legs = UPPER.has(action) ? moving : 0; let lowKeep = legs;
       if (A_[action]) { sample(A_[action], t, a); if (action === 'throw') { const k = 1 - smooth((t - .3) / .4); pitchHands(a, pitchS * k); a[12] -= pitchS * .35 * k; a[15] = -pitchS * .6 * k; } }
       else if (action === 'roll') sample(ROLL, t, a);
-      else if (action === 'crawl') crawlPose(t, a, el); else if (action === 'climb') climbPose(t, a, el);
+      else if (action === 'crawl') crawlPose(t, a, el); else if (action === 'climb') climbPose(t, a, el); else if (action === 'hush') hushPose(t, a, el);
+      else if (action === 'takedown') sample(TAKEDOWN, t, a);
       else if (action === 'die') { sample(DIE, t, a); alert = 0; }
       else if (action === 'shoot') { // string snaps forward, bow arm holds, hand springs back
         a.set(p); if (weapon === 'bow') {
           const P = clamp(pitchS, -1, 1.2), cp = cos(P), spn = sin(P), k = smooth(t * 5), e = smooth((t - .45) / .55), kick = sin(PI * min(1, t * 2.2)) * .05, len = .72;
           put(a, 'cr', .06 - P * .42, lerp(-1.12, -.95, e) - kick, 0); put(a, 'hd', -P * .65, .05, .06); put(a, 'lp', -.075 + kick, .12 + spn * len - kick * .4, .08 - P * .05 + cp * len); put(a, 'lo', .8, -.55, .1); const tip = -spn + .35 * sin(PI * min(1, t * 1.3)); put(a, 'ld', -.1, cp, tip); put(a, 'lu', 1, .1, 0);
-          put(a, 'rp', lerp(-.08, -.2, k), lerp(.12, .16, k) + e * .1, lerp(.02, -.13, k)); put(a, 'ro', -1, .1 + .5 * e, -.3); put(a, 'rd', .2, 1, .3); a[57] = 0; a[58] = max(0, 1 - t * 9) - (t > .11 ? .06 * sin(t * 60) * exp(-t * 7) : 0); a[58] = max(0, a[58]); mixTo(a, WIDE, 1 - moving, LEG[0], LEG[1]); a[7] = lerp(a[7], -.085, 1 - moving);
+          put(a, 'rp', lerp(-.08, -.2, k), lerp(.12, .16, k) + e * .1, lerp(.02, -.13, k)); put(a, 'ro', -1, .1 + .5 * e, -.3); put(a, 'rd', .2, 1, .3); a[57] = 0; a[58] = max(0, 1 - t * 9) - (t > .11 ? .06 * sin(t * 60) * exp(-t * 7) : 0); a[58] = max(0, a[58]); mixTo(a, WIDE, 1 - moving, LEG[0], LEG[1]); a[7] = lerp(a[7], -.085 - SNEAK_DROP * smooth(sn), 1 - moving);
         }
       } else { // upper-body actions are written as differences from STAND, on top of the current stance
         const K = action === 'drink' ? DRINK : action === 'hurt' ? HURT : action === 'pickup' ? PICKUP : null;
@@ -639,6 +652,23 @@ export function createHeroModel() {
     for (let i = 0; i < 2; i++) { const sx = i ? -1 : 1, ky = k[i * 3 + 1], ay = .182 + (ky - .08) * .5; put(a, i ? 'fr' : 'fl', sx * .115, ay - .139, z0 + k[i * 3] - sqrt(SN * SN - (ay - ky) ** 2) - .256, 0, 1.75, .02); }
     eul(qH, a, 'hr'); eul(qC, a, 'cr'); qS.slerpQuaternions(qH, qC, .5); vec(hipP, a, 'hp'); hipP.y += .98; CC.set(0, .14, 0).applyQuaternion(qH).add(hipP); CC.add(v1.set(0, .16, 0).applyQuaternion(qS)); CC.add(v1.set(0, SY, 0).applyQuaternion(qC));
     for (let i = 0; i < 2; i++) { const sx = i ? -1 : 1; gait(u + .54 + i * .5, gt); put(a, i ? 'rp' : 'lp', sx * .2 - CC.x, .05 + gt[1] * .07 - CC.y, .04 + gt[0] * travel); put(a, i ? 'ro' : 'lo', sx * .7, .1, -1); put(a, i ? 'rd' : 'ld', -sx * .25, 0, 1); put(a, i ? 'ru' : 'lu', 1, 0, 0); }
+  }
+  /** kneeling beside a man on his left knee side, right hand over his mouth (at HUSH_MOUTH from the root); t = how hard the man struggles */
+  function hushPose(t, a, el) {
+    crawlPose(.25, a, el); const j = .012 + .03 * t, jx = j * sin(el * 17), jy = j * sin(el * 23 + 1), jz = j * sin(el * 13 + 2);
+    a[7] += .03; a[12] -= .2; a[13] -= .16; a[14] += .1; a[15] = .32; a[16] = -.75; a[17] = .06;
+    eul(qH, a, 'hr'); eul(qC, a, 'cr'); qS.slerpQuaternions(qH, qC, .5); vec(hipP, a, 'hp'); hipP.y += .98; CC.set(0, .14, 0).applyQuaternion(qH).add(hipP); CC.add(v1.set(0, .16, 0).applyQuaternion(qS)); CC.add(v1.set(0, SY, 0).applyQuaternion(qC));
+    put(a, 'rp', HUSH_MOUTH[0] + jx - CC.x, HUSH_MOUTH[1] + jy - CC.y, HUSH_MOUTH[2] + jz - CC.z); put(a, 'ro', -.3, -1, -.3); put(a, 'rd', -.35, 1, .1); put(a, 'ru', 0, 0, 1);
+    put(a, 'lp', .2 - CC.x, .05 - CC.y, .2 - CC.z);
+  }
+  /** crouched and quiet: hips low, back bent, weapons level and close to the body */
+  function sneakLow(p, w, moving, gw, al) {
+    const aw = w * (1 - aimW), c = cos(2 * PI * phase) * moving; p[7] -= SNEAK_DROP * w; p[8] -= .07 * w; p[9] += .22 * w; p[12] += lerp(.5, .1, aimW) * w; p[15] += lerp(.06, 0, aimW) * w;
+    for (const i of [18, 24]) { p[i] *= 1 + .25 * w; p[i + 1] *= 1 - .45 * w; p[i + 4] *= 1 - .25 * w; p[i + 5] += .22 * w; }
+    if (moving < 1) { const k = w * (1 - moving); p[20] = lerp(p[20], .24, k); p[26] = lerp(p[26], -.2, k); p[27] = lerp(p[27], -.5, k); p[28] = lerp(p[28], .45, k); }
+    const q = tmp; q.set(p); put(q, 'lp', .3, -.34, .3 - .05 * c); put(q, 'lo', .7, -.5, -.7); put(q, 'ld', -.5, .3, .8); put(q, 'rp', -.34, -.36, .1 + .05 * c); put(q, 'ro', -.7, -.3, -.9); q[54] = 0;
+    if (gw === 'sword') { put(q, 'rd', .12, .12, 1); put(q, 'ru', 1, 0, 0); } else if (gw === 'spear') { put(q, 'rd', .05, .1, 1); q[56] = .05; } else { put(q, 'lp', .3, -.3, .3); put(q, 'ld', .35, .35, .85); put(q, 'lu', 1, -.1, -.1); put(q, 'rp', -.28, -.34, .24 + .05 * c); }
+    mixTo(p, q, aw * .92, 30, 57);
   }
   /** down a rope hand under hand; the feet hold the rope between them */
   function climbPose(u, a, el) {

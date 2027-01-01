@@ -9,7 +9,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('view
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 1200); scene.add(camera);
 const events = createEvents(), input = createInput(renderer.domElement), world = createTroyWorld(), atmosphere = createAtmosphere({ scene, renderer, world }), city = createCity?.({ scene, world }), horse = createHorse({ scene });
 const combat = createCombat({ scene, world, camera, events }), model = createHeroModel(), hero = createHero({ scene, camera, world, input, combat, events, model }), hud = createHud({ root: document.getElementById('ui'), camera, events });
-combat.setActors(hero, []); const log = [], said = []; for (const n of ['intro:creak', 'intro:hatch', 'intro:land', 'intro:whisper']) events.on(n, () => log.push([n, +T.toFixed(1)]));
+combat.setActors(hero, []); const log = [], said = []; for (const n of ['intro:creak', 'intro:hatch', 'intro:land', 'intro:helen', 'intro:jab', 'intro:caught']) events.on(n, () => log.push([n, +T.toFixed(1)]));
 const sub = hud.subtitle; hud.subtitle = o => { if (o) said.push(`${T.toFixed(1)} ${o.who}: ${o.text}`); sub(o); };
 const stub = () => { const m = createHeroModel(), st = { ...{ speed: 0, moveX: 0, moveZ: 0, weapon: 'sword', aiming: false, aimPitch: 0, draw: 0, dead: false } }; return { root: m.root, animate(s, dt) { st.action = s.action; st.t = s.t; st.speed = st.moveZ = s.speed; st.elapsed = s.elapsed; m.animate(st, dt); } }; };
 const intro = createIntro({ scene, camera, input, events, world, hero, heroModel: model, horse, atmosphere, hud, makeSoldier: (role, seed) => createSoldierModel ? createSoldierModel({ faction: 'greek', role, seed }) : stub() });
@@ -25,7 +25,15 @@ function step() {
 }
 const draw = () => { renderer.render(scene, camera); };
 window.adv = (s, w) => { w ? input.down('fwd') : input.up('fwd'); for (let t = 0; t < s; t += D) step(); draw(); return state(); };
-window.play = (until, max = 90) => { const t0 = T; while (T - t0 < max && !until()) { const c = intro.stage === 'creak'; c ? input.up('fwd') : input.down('fwd'); step(); } draw(); return state(); };
+// a careful player: reacts after `slow` seconds. bad: 'late' | 'release' | 'run' (never stops) | 'stay' (never moves on) | 'listen' (crawls while the guard listens)
+let bad = null, lastText = '', since = 0, eT = 0; window.fail = b => { bad = b; };
+const showPrompt = hud.showPrompt; let pr = null; hud.showPrompt = o => { pr = o; showPrompt(o); };
+function bot() { const t = pr?.text || ''; if (t !== lastText) { lastText = t; since = 0; } since += D; const ok = since > (window.slow || 0.35);
+  let w = true, e = false; if (/Let go|listening/.test(t)) w = (!ok && !/listening/.test(t)) || bad === 'run' || (bad === 'listen' && /listening/.test(t)); if (/Move on/.test(t)) w = ok && bad !== 'stay';
+  if (/cover his|holding/.test(t)) { e = ok && bad !== 'late'; if (e) eT += D; else if (/cover/.test(t)) eT = 0; if (bad === 'release' && eT > 1.5) e = false; }
+  w ? input.down('fwd') : input.up('fwd'); e || (/holding/.test(t) && bad !== 'release') ? input.down('interact') : input.up('interact'); }
+window.play = (until, max = 90) => { const t0 = T; while (T - t0 < max && !until()) { bot(); step(); } draw(); return state(); };
+window.each = (sec, n) => { for (let i = 0; i < n; i++) { const t0 = T; play(() => T - t0 >= sec); snap(intro.stage); } };
 window.state = () => ({ T: +T.toFixed(1), stage: intro.stage, mode: intro.hero.mode, z: +intro.hero.z.toFixed(2), y: +intro.hero.y.toFixed(2), men: intro.people.map(m => `${m.mode}:${m.z.toFixed(1)},${m.y.toFixed(1)}`).join(' '), active: intro.active, cam: camera.position.toArray().map(e => +e.toFixed(2)), worst, jump, minGap: +minGap.toFixed(2) });
 Object.assign(window, { THREE, scene, camera, renderer, intro, hero, model, input, horse, atmosphere, hud, log, said, draw, look: (x, y) => { input.lookX = x; input.lookY = y; } });
 input.enabled = true; document.querySelector('.title')?.remove(); hud.fade(0, 0);
