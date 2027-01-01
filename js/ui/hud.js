@@ -306,7 +306,7 @@ export function createHud({ root, camera, events }) {
     cls(el.vit, 'low', hf < 0.3); if (lastHp !== null && hero.hp < lastHp - 0.5) hurtT = 0.5; lastHp = hero.hp;
     hurtT -= dt; tired -= dt; cls(el.vig, 'hurt', hurtT > 0); cls(el.vig, 'low', hf < 0.3); cls(el.stb, 'tired', tired > 0);
     fill(el.st, hero.stamina / hero.maxStamina);
-    const maxJ = Math.max(HERO.wine, hero.wine | 0);
+    const maxJ = Math.max(hero.maxWine ?? HERO.wine, hero.wine | 0);
     if (jarMax !== maxJ) { jarMax = maxJ; jarN = -1; el.jars.innerHTML = Array(maxJ).fill(ICONS.jar).join(''); }
     if (jarN !== hero.wine) { jarN = hero.wine; [...el.jars.children].forEach((c, i) => c.classList.toggle('empty', i >= jarN)); }
 
