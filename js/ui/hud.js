@@ -11,16 +11,17 @@ export const CONTROLS = [
   ['Q', 'Keep your eyes on one giant'], ['E', 'Take back your spear'], ['R', 'Drink wine to heal'],
   ['Tab', 'Sandbox: add giants, change the light'], ['P', 'Pause'], ['M', 'Sound on or off'], ['H', 'Show or hide this list'],
 ];
-const TROY_KEYS = { Q: 'Keep your eyes on one enemy', E: 'Take back your spear, or do what the screen says', Tab: 'Sandbox: add soldiers, go to another part of the story' };
+const TROY_KEYS = { Q: 'Keep your eyes on one enemy', E: 'Take a guard down from behind, take back your spear, or do what the screen says', Tab: 'Sandbox: add soldiers, go to another part of the story' };
 const TITLE_KEYS = { Q: 'Keep your eyes on one enemy', E: 'Take back your spear, or do what the screen says', Tab: 'Sandbox: add enemies and try things out' };
+const SNEAK = ['C', 'Sneak: slow, quiet and harder to see'];
 /** The list of controls, worded for one level ('troy', 'title', anything else: Telepylos). */
-export const controlsFor = level => { const w = level === 'troy' ? TROY_KEYS : level === 'title' ? TITLE_KEYS : null; return w ? CONTROLS.map(([k, t]) => [k, w[k] || t]) : CONTROLS; };
+export const controlsFor = level => { const w = level === 'troy' ? TROY_KEYS : level === 'title' ? TITLE_KEYS : null; if (!w) return CONTROLS; const l = CONTROLS.map(([k, t]) => [k, w[k] || t]); l.splice(4, 0, level === 'title' ? [SNEAK[0], 'Sneak, in Troy: slow, quiet and harder to see'] : SNEAK); return l; };
 const CARDS = { // used where the level list gives no words of its own
   troy: { art: TROY, name: 'Troy', place: 'The wooden horse', text: 'The Greeks have besieged the city of Troy for ten years, and tonight Odysseus and his men are hidden inside a great wooden horse that the Trojans have pulled through their gate. Climb out, open the gate for the Greek army, and fight through the streets beside your friends.' },
   telepylos: { art: HARBOUR, name: 'Telepylos', place: 'The harbour of the giants', text: 'On the way home from Troy, Odysseus brings his ships to rest in the harbour of the Laestrygonians, a people of giants, who throw rocks down on them. Stand on the shore with your sword, your spear and your bow, and hold the giants back from your men.' },
 };
 const LEAVE = '<button class="leave">Leave to the title screen</button>';
-const NGREEK = 30, HUMAN_BARS = 8;
+const NGREEK = 30, HUMAN_BARS = 8, NEYES = 12;
 const WNAMES = ['sword', 'spear', 'bow'];
 const NBARS = 10, NNUM = 24, NARR = 6;
 const DOWN_TEXT = 'Down: strike the head';
@@ -58,12 +59,13 @@ export function createHud({ root, camera, events }) {
   const story = h('div', 'story hidden', `<div class="lbar top"></div><div class="lbar bottom"></div>
     <div class="objective plate off" role="status"><div class="o-title"></div><div class="o-detail"></div>${bar('oprog')}</div>
     <div class="marker off"><svg viewBox="-20 -20 40 40"><path class="m-far" d="M0-17 14 11 0 4-14 11Z"/><path class="m-here" d="M0 16 11-2 0-12-11-2Z"/></svg><span></span></div>
+    <div class="eye off"><svg viewBox="-50 -30 100 60"><path class="e-white" d="M-46 0C-26-27 26-27 46 0 26 27-26 27-46 0Z"/><circle class="e-iris" r="17"/><circle class="e-pupil" r="7.5"/><path class="e-lid" d="M-46 0C-26-27 26-27 46 0"/></svg><div class="e-see"></div><div class="e-how"></div></div>
     <div class="prompt off"><span class="ring"><b></b></span><span class="p-text"></span></div>
     <div class="subtitle off"><span class="s-who"></span><span class="s-text"></span></div>`);
   const veil = h('div', 'veil'), screens = h('div', 'screens');
   root.append(hud, story, veil, screens);
   const S = q => story.querySelector(q), st = { obj: S('.objective'), ot: S('.o-title'), od: S('.o-detail'), ob: S('.oprog'), of: S('.oprog .fill'), mark: S('.marker'), mt: S('.marker span'),
-    pr: S('.prompt'), ring: S('.ring'), key: S('.ring b'), pt: S('.p-text'), sub: S('.subtitle'), who: S('.s-who'), line: S('.s-text') };
+    pr: S('.prompt'), ring: S('.ring'), key: S('.ring b'), pt: S('.p-text'), sub: S('.subtitle'), who: S('.s-who'), line: S('.s-text'), eye: S('.eye'), esvg: S('.eye svg'), see: S('.e-see'), how: S('.e-how') };
   const $ = s => hud.querySelector(s);
   const world = $('.world'), el = {
     cross: $('.cross'), draw: $('.c-draw'), ticks: [...hud.querySelectorAll('.cross b')], lvl: $('.lvl'), knum: $('.knum'), kfill: $('.kleos .fill'),
@@ -77,6 +79,7 @@ export function createHud({ root, camera, events }) {
   const nums = Array.from({ length: NNUM }, () => { const e = h('div', 'dnum off'); world.append(e); return { e, t: 9, life: 1, p: new THREE.Vector3(), dx: 0 }; });
   const arrows = Array.from({ length: NARR }, () => { const e = h('div', 'warn off', `<svg viewBox="-20 -20 40 40"><path d="M0-17 14 11 0 4-14 11Z"/></svg>`); world.append(e); return { e, giant: null, action: null, t: 0, max: 0 }; });
   const marks = Array.from({ length: NGREEK }, () => { const e = h('div', 'greek off', '<svg viewBox="-10 -10 20 20"><path d="M-8-6H8L0 8Z"/></svg><span></span>'); world.prepend(e); return { e, l: e.lastChild, soldier: null, seen: 0 }; });
+  const notices = Array.from({ length: NEYES }, () => { const e = h('div', 'notice off', '<svg viewBox="-20 -20 40 40"><path d="M0-18 9-8H-9Z"/></svg><b></b>'); world.append(e); return { e, b: e.lastChild, soldier: null, seen: 0 }; });
   const lockEl = h('div', 'lock off', `<svg viewBox="-30 -30 60 60"><path d="M0-26 8-14 0-9-8-14ZM0 26 8 14 0 9-8 14ZM-26 0-14-8-9 0-14 8ZM26 0 14-8 9 0 14 8Z"/></svg>`);
   const hint = h('div', 'hint plate off', '<kbd>E</kbd> take back your spear');
   world.append(lockEl, hint);
@@ -130,6 +133,8 @@ export function createHud({ root, camera, events }) {
   events.on('ui:muted', ({ muted }) => { if (settings.muted !== muted && playing) toast(muted ? 'Sound off' : 'Sound on'); settings.muted = muted; syncMute(); });
   addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && playing) { helpOpen = !helpOpen; cls(el.help, 'open', helpOpen); } });
 
+  events.on('troy:alarm', () => { if (levelId === 'troy' || lastGame?.levelId === 'troy') toast('The city is awake', true); });
+
   const toasts = []; // {e, t}
   function toast(t, big = false) {
     if (!t) return; t = String(t);
@@ -155,6 +160,7 @@ export function createHud({ root, camera, events }) {
   function updateGiants(dt, hero, giants, game) {
     let king = pickPeople(dt, hero, giants), used = 0, showLabel = null;
     for (const b of bars) b.seen = 0;
+    if (hiding(game)) { crowd.length = 0; king = null; }
     for (const g of crowd) placeBar(g, of(g), hero.lockTarget === g);
     for (const g of giants) {
       if (g.human) continue;
@@ -234,12 +240,35 @@ export function createHud({ root, camera, events }) {
     if (!o || !o.text) { subT = 0; cls(st.sub, 'off', true); return; }
     text(st.who, o.who ? o.who + ':' : ''); text(st.line, o.text); subT = o.time > 0 ? o.time : 1.6 + o.text.length * 0.06; cls(st.sub, 'off', false);
   }
-  function showPrompt(o) {
+  function showPrompt(o) { asked = o || null; paintPrompt(asked); }
+  function setMode(m) { mode = m === 'intro' ? 'intro' : 'play'; cls(hud, 'intro', mode === 'intro'); cls(story, 'intro', mode === 'intro'); }
+  // The prompt on screen: a guard within reach comes before whatever the story asks for.
+  const TAKE = { key: 'E', text: 'Take him down silently' }; let asked = null;
+  function paintPrompt(o) {
     promptKey = o ? String(o.key ?? '') : null; cls(st.pr, 'off', !o); if (!o) return;
     text(st.key, promptKey); text(st.pt, o.text || ''); const q = Math.round(Math.max(0, Math.min(1, o.progress || 0)) * 200) / 200;
     cls(st.ring, 'hold', o.progress != null); if (st.ring._p !== q) { st.ring._p = q; st.ring.style.setProperty('--p', q); }
   }
-  function setMode(m) { mode = m === 'intro' ? 'intro' : 'play'; cls(hud, 'intro', mode === 'intro'); cls(story, 'intro', mode === 'intro'); }
+  const hiding = game => levelId === 'troy' && !!game?.stealth && !game.alarm;
+  const noticed = [], keener = (a, b) => b.aware - a.aware;
+  function updateStealth(hero, giants, game) {
+    const on = hiding(game) && mode !== 'intro' && hero?.alive !== false; cls(st.eye, 'off', !on); cls(story, 'hiding', on); paintPrompt(on && game.takedownTarget ? TAKE : asked);
+    noticed.length = 0; for (const m of notices) m.seen = 0;
+    if (on) {
+      const e = Math.round(Math.max(0, Math.min(1, game.exposure || 0)) * 50) / 50; if (st.eye._x !== e) { st.eye._x = e; st.eye.style.setProperty('--x', e); }
+      text(st.see, e < 0.3 ? 'Hard to see' : e < 0.65 ? 'Partly hidden' : 'Easy to see'); text(st.how, hero.sneaking ? 'Sneaking (C: stand up)' : 'C: sneak'); cls(st.eye, 'seen', e >= 0.65); cls(st.eye, 'low', hero.sneaking);
+      for (const g of giants) if (g.human && g.alive && !g.removed && g.aware > 0.05) noticed.push(g); noticed.sort(keener); if (noticed.length > NEYES) noticed.length = NEYES;
+    }
+    for (const g of noticed) {
+      let m = notices.find(q => q.soldier === g); if (!m) m = notices.find(q => !q.soldier || !noticed.includes(q.soldier)); if (!m) continue;
+      m.soldier = g; m.seen = 1; const alert = g.mind === 'alert' || g.aware >= 1, p = project(g.position.x, g.position.y + (g.height || 1.85) + 0.5, g.position.z);
+      let x = p.x, y = p.y, rot = 0; const inside = p.vis && x > W * 0.05 && x < W * 0.95 && y > H * 0.06 && y < H * 0.84;
+      if (!inside) { const ang = Math.atan2(cam.x, -cam.z); rot = ang; x = W / 2 + Math.sin(ang) * Math.min(W * 0.43, H * 0.72); y = H * 0.46 - Math.cos(ang) * H * 0.36; } // round the edge: up is ahead, down is behind
+      move(m.e, x, y); cls(m.e, 'edge', !inside); cls(m.e, 'alert', alert); cls(m.e, 'off', false); text(m.b, alert ? '!' : '?');
+      const a = Math.round((alert ? 1 : g.aware) * 40) / 40; if (m.e._a !== a) { m.e._a = a; m.e.style.setProperty('--a', a); } const q = Math.round(rot * 50) / 50; if (m.e._r !== q) { m.e._r = q; m.e.style.setProperty('--r', q + 'rad'); }
+    }
+    for (const m of notices) if (!m.seen) { cls(m.e, 'off', true); m.soldier = null; }
+  }
   let veilOn = 0;
   function fade(opacity = 0, seconds = 0) { veilOn = Math.max(0, Math.min(1, opacity)); veil.style.transition = seconds > 0 ? `opacity ${seconds}s linear` : 'none'; void veil.offsetWidth; veil.style.opacity = veilOn; }
   function updateStory(dt, hero, game) {
@@ -306,7 +335,7 @@ export function createHud({ root, camera, events }) {
       if (on) move(hint, Math.max(W * .15, Math.min(W * .85, p.x)), Math.max(H * .15, Math.min(H * .75, p.y))); cls(hint, 'off', !on);
     } else cls(hint, 'off', true);
 
-    updateGiants(dt, hero, giants, game); updateGreeks(dt, hero, greeks);
+    updateGiants(dt, hero, giants, game); updateGreeks(dt, hero, greeks); updateStealth(hero, giants, game);
 
     for (const n of nums) {
       if (n.t >= n.life) continue; n.t += dt; const f = n.t / n.life;
@@ -413,7 +442,7 @@ export function createHud({ root, camera, events }) {
       tog('No damage', 'toggleGod', () => lastHero?.god); tog('Endless arrows', 'toggleArrows', () => lastHero?.infiniteArrows);
       tog('Freeze soldiers', 'toggleAI', () => lastGame?.sandbox?.aiFrozen); tog('Slow motion', 'toggleSlowmo', slow);
       g = group('two'); head('Go to a part of the story');
-      for (const [id, t] of [['horse', 'Inside the horse'], ['agora', 'Agora, the main square'], ['gate', 'The Scaean Gate'], ['streets', 'The main street'], ['market', 'The market'], ['court', 'The court of Deiphobus']]) btn(g, t, () => call('gotoStage', id));
+      for (const [id, t] of [['horse', 'The horse'], ['sneak', 'Sneak to the gate'], ['gate', 'At the gate'], ['streets', 'The main street'], ['market', 'The market'], ['court', 'The court of Deiphobus']]) btn(g, t, () => call('gotoStage', id));
     }
     function closeButton() { g = group(); btn(g, 'Close (Tab)', () => { // the same path as the key, so that main.js gives the mouse and keyboard back to the hero
       for (const t of ['keydown', 'keyup']) dispatchEvent(new KeyboardEvent(t, { code: 'Tab', cancelable: true })); }); }

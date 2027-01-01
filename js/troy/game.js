@@ -195,7 +195,7 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
   }
   function raiseAlarm() {
     if (ctx.alarm || stage === 'horse') return;
-    ctx.alarm = true; waveT = 1.5; hero.setSneak(false); villagers.setCalm?.(false); villagers.setDensity?.(0.5);
+    hud.subtitle?.(null); ctx.alarm = true; waveT = 1.5; hero.setSneak(false); villagers.setCalm?.(false); villagers.setDensity?.(0.5);
     for (const s of trojans) if (s.alive) s.order({ type: 'attack' });
     for (const g of greeks) if (g.alive) g.order({ type: 'hold', x: g.position.x, z: g.position.z, r: 14 });
   }
