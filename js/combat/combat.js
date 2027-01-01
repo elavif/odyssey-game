@@ -114,25 +114,28 @@ export function createCombat({ scene, world, camera, events }) {
   /* ---- melee ---- */
   function giantHit(g, sphere, point, dir, damage, poise, weapon, attack) {
     const r = g.takeHit({ damage, poise, part: sphere.part, point, dir, weapon, attack }) || {};
-    const e = { giant: g, part: sphere.part, point, dealt: r.dealt ?? 0, crit: !!r.crit, killed: !!r.killed, staggered: !!r.staggered, weapon, attack };
+    const e = { giant: g, part: sphere.part, point, dealt: r.dealt ?? 0, crit: !!r.crit, killed: !!r.killed, staggered: !!r.staggered, weapon, attack }; if (r.blocked) e.blocked = true;
     events.emit('giant:hit', e); return e;
   }
   function feel(weapon, crit, killed) {
     events.emit('camera:shake', { amount: (weapon === 'bow' ? .06 : weapon === 'spear' ? .2 : .15) + (crit ? .15 : 0) + (killed ? .15 : 0) });
     if (weapon !== 'bow') events.emit('time:hitstop', { duration: crit ? .1 : weapon === 'spear' ? .07 : .05 }); else if (crit) events.emit('time:hitstop', { duration: .05 });
   }
-  function strikeGiants({ origin, dir, range, arc, maxHeight, damage, poise = 0, weapon = 'sword', attack = '', hitSet }) {
+  function strikeGiants({ origin, dir, range, arc, maxHeight, damage, poise = 0, weapon = 'sword', attack = '', hitSet, maxTargets = Infinity }) {
     const l = Math.hypot(dir.x, dir.z); if (l < 1e-6) return NONE;
-    const fx = dir.x / l, fz = dir.z / l; let out = NONE, crit = false, killed = false;
-    for (let gi = giants.length - 1; gi >= 0; gi--) {
-      const g = giants[gi]; if (!g || !g.alive || g.removed || hitSet?.has(g.id)) continue;
+    const fx = dir.x / l, fz = dir.z / l; let out = NONE, crit = false, killed = false, struck = 0, list = giants;
+    if (maxTargets < Infinity) { // the nearest men first (the loop runs backwards); a swing counts all whom it has met so far
+      struck = hitSet?.size || 0; const far = g => (g.position.x - origin.x) ** 2 + (g.position.z - origin.z) ** 2; list = giants.filter(g => g && g.alive && Math.hypot(g.position.x - origin.x, g.position.z - origin.z) < range + 3).sort((a, b) => far(b) - far(a));
+    }
+    for (let gi = list.length - 1; gi >= 0 && struck < maxTargets; gi--) {
+      const g = list[gi]; if (!g || !g.alive || g.removed || hitSet?.has(g.id)) continue;
       let best = null, bd = Infinity;
       for (const s of g.hitSpheres) {
         if (!ballInStrike(s.center, s.r, origin, fx, fz, range, arc, maxHeight)) continue;
         const d = s.center.distanceTo(origin) - s.r - (s.part === 'head' ? 1e6 : 0); if (d < bd) { bd = d; best = s; }
       }
       if (!best) continue;
-      hitSet?.add(g.id);
+      hitSet?.add(g.id); struck++;
       // Contact: on the sphere's near side, at blade height, never past the sphere's surface.
       const c = best.center, point = V().set(origin.x, clamp(c.y, origin.y, origin.y + maxHeight), origin.z).sub(c), d = point.length();
       point.multiplyScalar(d > best.r ? best.r / d : 1).add(c);

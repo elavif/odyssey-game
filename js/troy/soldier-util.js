@@ -2,12 +2,12 @@
 import { segCollider } from '../combat/combat.js';
 
 export const ATTACKS = new Set(['thrust', 'slash', 'heavy', 'bash', 'shoot']);
-export const COMMIT = { thrust: .6, slash: .58, heavy: .62, bash: .55, shoot: .85 };  // fraction of the wind-up after which the blow no longer follows
+export const COMMIT = { thrust: .7, slash: .68, heavy: .72, bash: .6, shoot: .85 };  // fraction of the wind-up after which the blow no longer follows
 export const POISE = { thrust: 9, slash: 8, heavy: 24, bash: 20, shoot: 5 };
 export const HALF_ARC = { slash: 1.05, heavy: .7, bash: .75 };                          // a thrust is a narrow lane instead
-export const BREAKERS = new Set(['slash3', 'hamstring', 'throw']);                      // the hero's blows that go through a shield
-export const HERO_MELEE = 3, HERO_ARCHERS = 2, CROWD = 3;
-export const AI_DAMAGE = .35;
+export const BREAKERS = new Set(['hamstring', 'throw', 'thrust2']);                      // the hero's blows that go through a shield
+export const CROWD = 3;
+export const AI_DAMAGE = .25, FAR_DAMAGE = .4;   // blows between soldiers; far from the hero they hurt even less, so that a battle waits for him
 const NAMES = ['Thoas', 'Antiklos', 'Meriones', 'Leonteus', 'Sthenelos', 'Thrasymedes', 'Eurypylos', 'Peneleos', 'Polypoites', 'Meges', 'Euryalos', 'Menestheus', 'Automedon', 'Alkimos', 'Eumelos', 'Idomeneus'];
 let nextName = 0;
 export const greekName = () => NAMES[nextName++ % NAMES.length];
@@ -18,10 +18,14 @@ export function poolFor(events) {
   let p = pools.get(events);
   if (!p) {
     pools.set(events, p = { all: new Set(), heroBeat: 0, shoutAt: 0, clock: 0, fan: { yaw: 0, set: false, x: 0, z: 0, clock: -1 } });
-    events.on('troy:alarm', () => { for (const s of p.all) s.rouse(Math.random() * 1.6); });
+    events.on('troy:alarm', () => { for (const s of p.all) s.raise(Math.random() * 1.6); });
+    events.on('villager:scream', e => { const q = e.villager?.position; if (q) hear(p, q.x, q.z, 16); });
+    events.on('arrow:stuck', e => { if (e.point) hear(p, e.point.x, e.point.z, 7); });
   }
   return p;
 }
+/** Men of the night watch within r metres go and look. */
+export function hear(pool, x, z, r) { for (const s of pool.all) s.hear(x, z, r); }
 /** Fighting at a point wakes the sleepers within r. */
 export function noise(pool, x, z, r = 6) { for (const s of pool.all) if (s.asleep && Math.hypot(s.position.x - x, s.position.z - z) < r) s.rouse(.4 + Math.random() * 1.2); }
 

@@ -5,7 +5,7 @@
 import { insideCollider } from '../core/physics.js';
 import { STREETS } from './layout.js';
 
-const X0 = -38, Z0 = -150, NX = 76, NZ = 250, N = NX * NZ;      // cells of 1 m
+const X0 = -38, Z0 = -150, NX = 76, NZ = 272, N = NX * NZ;      // cells of 1 m
 const CLEAR = 0.45, GOAL = 3, FAR = 65535, UNIT = 10;            // goals are rounded to squares of GOAL metres; costs in tenths
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
 const cache = new WeakMap();

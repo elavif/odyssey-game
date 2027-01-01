@@ -30,6 +30,10 @@ if (q === 'death') { game.mode = 'dead'; step(); hud.showDeath(() => log.push('a
 if (q === 'pause') { game.mode = 'pause'; story(); hud.showPause(true, () => log.push('resume'), () => log.push('leave')); step(); }
 if (q === 'victory') { game.mode = 'pause'; step(); hud.showVictory({ title: 'Troy has fallen', text: 'Deiphobus is defeated, and the long war is over. Menelaus goes to find Helen, and Odysseus can think of home at last.', stats: [['Trojan soldiers brought down', 34], ['Greeks still standing', 11], ['Time', '14 min 20 s']], onContinue: () => log.push('continue'), onLeave: () => log.push('leave') }); }
 if (q === 'sandbox') { hud.toggleSandbox(game); step(); }
+if (q.startsWith('sneak')) { Object.assign(game, { stealth: true, alarm: false, exposure: q === 'sneak2' ? .9 : .2, takedownTarget: null }); hero.sneaking = q !== 'sneak2'; giants[0].aware = .35; giants[0].mind = 'suspicious'; giants[1].aware = .02; giants[2].aware = .7; giants[2].mind = 'searching'; giants[5].aware = .5; giants[5].mind = 'suspicious'; if (q === 'sneak2') { giants[3].aware = 1; giants[3].mind = 'alert'; } else game.takedownTarget = giants[1];
+  greeks.length = 0; hud.setObjective({ title: 'Sneak to the Scaean Gate', detail: 'This is the great south gate of Troy. Keep to the dark alleys.' }); hud.setMarker(V(-20, 3, -40)); step(3); }
+if (q === 'sneak') { game.takedownTarget = giants[1]; hud.subtitle({ who: 'Menelaus', text: 'We would only wake them. Go alone, Odysseus, and open the gate. We will wait here in the dark.', time: 9 }); step(2); }
+if (q === 'awake') { Object.assign(game, { stealth: true, alarm: true }); events.emit('troy:alarm', {}); step(3); }
 if (q === 'help') { giants.length = 0; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyH' })); step(2); }
 window.__ready = true;
 </script></body></html>

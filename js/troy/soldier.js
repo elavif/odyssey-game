@@ -5,8 +5,10 @@ import { HUMAN_ACTIONS, SOLDIERS } from '../core/config.js';
 import { clamp, damp, moveOnGround, turnToward, wrapAngle } from '../core/physics.js';
 import { createSoldierModel } from './soldierModel.js';
 import { createTroyNav } from './nav.js';
-import { AI_DAMAGE, ATTACKS, BREAKERS, COMMIT, CROWD, HALF_ARC, HERO_ARCHERS, HERO_MELEE, POISE, greekName, inLane, lineClear, noise, poolFor } from './soldier-util.js';
+import { AI_DAMAGE, ATTACKS, BREAKERS, COMMIT, CROWD, FAR_DAMAGE, HALF_ARC, POISE, greekName, hear, inLane, lineClear, noise, poolFor } from './soldier-util.js';
+import { createWatch } from './soldier-watch.js';
 
+const SHOUT = 1.6;      // seconds a man needs to wake the city
 const SIGHT = 26, CORPSE = 7, SINK = 1.6, RADIUS = 0.42, EYE = 1.6;
 const FAN = [1.0, -1.0, 1.75, -1.75, 2.4, -2.4, 0.45, -0.45];
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -15,6 +17,7 @@ let nextId = 100000;   // far from the ids of giants
 const way = { x: 0, z: 0 }, muzzle = new THREE.Vector3(), aim = new THREE.Vector3();
 
 export function createSoldier({ scene, world, combat, events, missiles, faction = 'trojan', role = 'spearman', x = 0, z = 0, yaw = 0, seed = Math.floor(Math.random() * 1e6), asleep = false, name }) {
+  const startYaw = yaw;
   const K = SOLDIERS[role], greek = faction === 'greek', boss = !!K.boss, noble = role === 'menelaus', sturdy = boss || noble || role === 'captain', archer = role === 'archer';
   const model = createSoldierModel({ faction, role, seed }), nav = createTroyNav(world), pool = poolFor(events);
   const pose = { speed: 0, moveX: 0, moveZ: 0, turn: 0, action: null, t: 0, guard: 0, aimPitch: 0, draw: 0, alert: 0, elapsed: Math.random() * 10 };
@@ -26,6 +29,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
   position.y = world.heightAt(position.x, position.z);
 
   let order = { type: greek ? 'follow' : 'hold', x: position.x, z: position.z, r: greek ? 8 : 14 }, arrived = false;
+  let watching = false, raised = false, raiseT = -1, hiding = false, feint = false, maxMelee = 4, maxBows = 2, beat = 0.38, heroD = 0, slept = 0, animT = 0;
   let time = pool.clock, tick = Math.random() * 0.2, hero = null, friends = [], foes = [];
   let vx = 0, vz = 0, kx = 0, kz = 0, wantX = 0, wantZ = 0, faceYaw = yaw, turnRate = 7, lastYaw = yaw;
   let dur = 1, committed = false, fired = false, slow = 1, stepIn = 0;
@@ -39,23 +43,39 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
   const g = {
     id: nextId++, kind: role, human: true, faction, role, boss, name: name || (greek && !noble ? greekName() : K.name), position, yaw, radius: RADIUS, height: 1.85,
     hp: K.hp, maxHp: K.hp, poise: K.poise, maxPoise: K.poise, state: 'idle', action: null, t: 0, alive: true, downed: false, removed: false, disposed: false,
-    hitSpheres: model.hitSpheres, model, target: null, engaged: false, asleep: false, withdrawn: false, guard: 0, kleos: K.kleos,
+    hitSpheres: model.hitSpheres, model, target: null, engaged: false, asleep: false, hiding: false, withdrawn: false, mind: asleep ? 'asleep' : 'alert', aware: 0, guard: 0, kleos: K.kleos,
     get aggroed() { return alert && g.alive; }, get phase() { return phase; },
     takeHit, update, dispose,
-    wake() { if (g.asleep && g.alive) { g.asleep = false; wakeT = -1; setAction('wake'); } },
+    wake() { if (g.asleep && g.alive) { g.asleep = false; wakeT = -1; setAction('wake'); if (g.mind === 'asleep') g.mind = watching ? 'calm' : 'alert'; } },
     /** Wake after a moment (alarm, noise of fighting). Awake Trojans become watchful. */
     rouse(delay) { if (g.asleep) { if (wakeT < 0 || delay < wakeT) wakeT = delay; } else notice(false); },
-    /** {type:'attack'|'follow'|'goto'|'hold', x, z, r} */
+    /** The alarm: he wakes, leaves his round and hunts. */
+    raise(delay = 0) { if (raiseT < 0 && !raised) raiseT = delay; },
+    /** A sound that carries r metres from (x, z); matters only to the night watch. */
+    hear(x, z, r) { if (!watching) return; if (g.asleep) { if (Math.hypot(x - position.x, z - position.z) < r * 0.4) g.rouse(rnd(0.3, 1)); } else watch.hear(x, z, r); },
+    /** May the hero h kill him silently now? */
+    canTakedown(h) {
+      if (greek || !g.alive || g.downed || g.mind === 'alert' || !h) return false;
+      const dx = h.position.x - position.x, dz = h.position.z - position.z; if (dx * dx + dz * dz > 1.9 * 1.9) return false;
+      return g.asleep || Math.abs(wrapAngle(Math.atan2(dx, dz) - g.yaw)) > 1.75;
+    },
+    /** {type:'attack'|'follow'|'goto'|'hold'|'hide', x, z, r}, {type:'patrol', points, loop, wait}, {type:'sentry', x, z, yaw} */
     order(o) {
-      order = { type: o.type, x: o.x ?? position.x, z: o.z ?? position.z, r: o.r ?? (o.type === 'goto' ? 3 : 10) }; arrived = false; moving = false; navT = 0; forgetT = 0; tick = 0;
+      if (hiding) { hiding = g.hiding = false; }
+      order = { type: o.type, points: o.points, loop: !!o.loop, wait: o.wait, yaw: o.yaw, x: o.x ?? position.x, z: o.z ?? position.z, r: o.r ?? (o.type === 'goto' ? 3 : 10) }; arrived = false; moving = false; model.setTorch?.(o.type === 'patrol' && o.torch !== false); navT = 0; forgetT = 0; tick = 0;
       if (o.type === 'attack' && !g.asleep) alert = true;
     },
+    shouting: () => g.action === 'shout' && g.calls,
     get orderType() { return order.type; }, get arrived() { return arrived; },
   };
 
+  const watch = createWatch({ g, world, nav, events, K, yaw: startYaw, m: {
+    walkTo: (tx, tz, v, dt) => { const ok = goTo(tx, tz, v, dt); if (wantX || wantZ) { faceYaw = Math.atan2(wantX, wantZ); turnRate = 4; } return ok; },
+    face: (a, rate) => { faceYaw = a; turnRate = rate; }, arrived: (ax, az, r) => Math.hypot(ax - position.x, az - position.z) < r, getOrder: () => order } });
+
   // ---------- actions ----------
   function setAction(a) {
-    g.action = a; g.t = 0; committed = fired = false; slow = 1; stepIn = 0; g.downed = a === 'fall' || a === 'downed';
+    g.action = a; g.t = 0; committed = fired = false; slow = 1; stepIn = 0; feint = false; g.calls = false; g.downed = a === 'fall' || a === 'downed';
     if (a) dur = HUMAN_ACTIONS[a].time / (boss && ATTACKS.has(a) ? 1 + phase * 0.11 : 1);
     if (a && !ATTACKS.has(a) && a !== 'shout' && a !== 'block') chain = 0;
     g.state = !a ? 'idle' : ATTACKS.has(a) ? 'attack' : a === 'die' ? 'dead' : a === 'flinch' || a === 'block' ? 'hurt' : g.downed || a === 'rise' ? 'downed' : a;
@@ -79,41 +99,42 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     if (T !== hero) return true;
     const bow = a === 'shoot'; let n = 0;
     for (const o of friends) if (o !== g && o.alive && o.target === hero && (bow ? o.action === 'shoot' : melee(o))) n++;
-    return n < (bow ? HERO_ARCHERS : HERO_MELEE) && time - pool.heroBeat > (bow ? 0.3 : 0.45);
+    return n < (bow ? maxBows : maxMelee) && time - pool.heroBeat > (bow ? 0.3 : beat);
   }
   function startAttack(a, T) {
-    setAction(a); g.guard = Math.min(g.guard, 0.5);
-    if (T === hero) { pool.heroBeat = time; slow = offscreen() ? 1.6 : 1; if (!greek) events.emit('giant:attack', { giant: g, action: a }); }
+    setAction(a);
+    if (T === hero) { pool.heroBeat = time; slow = offscreen() ? 1.35 : 1; if (!greek) events.emit('giant:attack', { giant: g, action: a }); }
   }
 
   // ---------- being hit ----------
   function takeHit(hit) {
     const res = { dealt: 0, killed: false, staggered: false, crit: false, blocked: false };
     if (!g.alive) return res;
-    const ai = !!hit.by, ranged = hit.weapon === 'bow' || hit.attack === 'throw', head = hit.part === 'head', leg = hit.part === 'legL' || hit.part === 'legR';
-    const down = g.downed, asleepNow = g.asleep || g.action === 'wake' && g.t < 0.35, p = hit.point || position;
-    let mul = ranged ? (head ? (ai ? 1.3 : boss ? 1.6 : sturdy ? 2 : 2.7) : leg ? 0.85 : 1) : !ai && !sturdy ? 1.25 : 1, poise = (hit.poise || 0) * (ai ? 0.6 : 1);
-    if (ai) mul *= AI_DAMAGE;
+    const ai = !!hit.by && !hit.by.cameraYaw && hit.attack !== 'takedown' && hit.by !== hero, ranged = hit.weapon === 'bow' || hit.attack === 'throw', head = hit.part === 'head', leg = hit.part === 'legL' || hit.part === 'legR';
+    const down = g.downed, asleepNow = g.asleep || watching && g.mind !== 'alert' || g.action === 'wake' && g.t < 0.35, p = hit.point || position;
+    let mul = ranged ? (head ? (ai ? 1.3 : boss ? 1.6 : sturdy ? 2 : 3.2) : hit.attack === 'throw' ? 1.5 : leg ? 0.85 : 1) : 1, poise = (hit.poise || 0) * (ai ? 0.6 : 1);
+    if (ai) mul *= AI_DAMAGE * (heroD > 28 ? FAR_DAMAGE : 1);
     if (down) mul *= 1.5; if (asleepNow) mul *= 3;
     const facing = hit.dir ? Math.abs(wrapAngle(Math.atan2(-hit.dir.x, -hit.dir.z) - g.yaw)) : 0;
-    let blocked = K.shield && g.guard > 0.55 && facing < 1.15 && !down && !asleepNow && (!g.action || g.action === 'block' || g.action === 'shout') && !(ranged && (head || leg)), broken = false;
-    if (blocked && !ai && BREAKERS.has(hit.attack)) { blocked = false; broken = true; guardOff = 1.6; g.guard = 0; poise *= 1.4; }
-    if (blocked) { mul *= 0.25; poise *= 1.9; }
+    let blocked = K.shield && g.guard > 0.55 && facing < 1.15 && !down && !asleepNow && (!g.action || g.action === 'block' || g.action === 'shout' || covered()) && !(ranged && (head || leg)), broken = false;
+    if (blocked && !ai && BREAKERS.has(hit.attack)) { blocked = false; broken = true; guardOff = 1.6; g.guard = 0; poise *= 1.6; }
+    const poke = blocked && !ai && hit.attack === 'thrust1'; // a spear finds its way past the rim
+    if (blocked) { mul *= ai ? 0.25 : poke ? 0.5 : ranged ? 0.1 : 0; poise *= ai ? 1.9 : hit.attack === 'slash3' ? 1.2 : 0.6; }
     const dealt = Math.max(0, (hit.damage || 0) * mul), floor = noble ? g.maxHp * 0.25 : 0;
-    res.dealt = dealt; res.blocked = blocked; res.crit = !blocked && ((ranged && head) || down || asleepNow);
+    res.dealt = dealt; res.blocked = blocked && !poke; res.crit = !blocked && ((ranged && head) || down || asleepNow);
     g.hp = Math.max(floor, g.hp - dealt); sinceHit = 0; flash = Math.max(flash, blocked ? 0.2 : ai ? 0.35 : 0.8);
     if (ai || blocked || broken) events.emit('clash', { x: p.x, y: p.y ?? position.y + 1.2, z: p.z, kind: blocked || broken ? 'shield' : 'flesh' });
     if (greek) events.emit('greek:hit', { soldier: g, amount: dealt });
-    noise(pool, position.x, position.z);
+    if (!(hit.silent || asleepNow && g.hp <= 0)) { noise(pool, position.x, position.z); if (watching) hear(pool, position.x, position.z, 10); }
     const push = (blocked ? 1.6 : ai ? 2 : sturdy ? 2.4 : 4.6) * (hit.knockback ? hit.knockback / 3 : 1);
     if (hit.dir && !down) { const l = Math.hypot(hit.dir.x, hit.dir.z) || 1; kx = hit.dir.x / l * push; kz = hit.dir.z / l * push; }
     if (g.hp <= 0) {
-      g.asleep = false; setAction('die'); g.alive = false; g.poise = 0; g.target = null; g.engaged = false; res.killed = true;
-      if (greek) events.emit('greek:died', { soldier: g }); else events.emit('giant:died', { giant: g, byHero: !ai });
+      if (hit.attack === 'takedown' && !g.asleep) g.dieKind = 'takedown'; g.asleep = false; model.setTorch?.(false); setAction('die'); g.alive = false; g.poise = 0; g.target = null; g.engaged = false; res.killed = true;
+      if (greek) events.emit('greek:died', { soldier: g }); else events.emit('giant:died', { giant: g, byHero: !ai && hit.by !== null, silent: !!(hit.silent || asleepNow) });
       return res;
     }
-    if (!ai && hero) { provoked = 14; unseenT = 0; forgetT = 0; lastX = hero.position.x; lastZ = hero.position.z; if (g.target !== hero && !g.asleep) { g.target = null; tick = 0; } }
-    notice();
+    if (!ai && hero) { provoked = 14; unseenT = 0; forgetT = 0; lastX = hero.position.x; lastZ = hero.position.z; guardOn = true; guardT = 1.5; if (g.target !== hero && !g.asleep) { g.target = null; tick = 0; } }
+    if (watching) spotted(true); else notice();
     if (noble && g.hp <= g.maxHp * 0.27 && !g.withdrawn) { g.withdrawn = true; g.target = null; g.engaged = false; }
     if (boss) { const due = g.hp <= g.maxHp * 0.3 ? 2 : g.hp <= g.maxHp * 0.6 ? 1 : 0; if (due > phase) phaseDue = true; }
     if (down || g.action === 'rise') return res;
@@ -121,10 +142,17 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     if (g.poise <= 0) {
       g.poise = 0; g.asleep = false; setAction('fall'); res.staggered = true;
       if (!greek) events.emit('giant:downed', { giant: g });
-    } else if (asleepNow) { if (g.asleep) g.wake(); }
-    else if (blocked) { setAction('block'); if (Math.random() < 0.4) cd = Math.min(cd, 0.35); }      // sometimes he answers at once
-    else if (flinchCd <= 0 && !(committed && !fired && !broken && (sturdy || !ranged && !BREAKERS.has(hit.attack))) && !(ai && Math.random() < 0.55)) {
-      flinchCd = sturdy ? 2.5 : ai ? 1.6 : 0; setAction('flinch'); cd = Math.max(cd, ai ? 0.3 : 0.5); guardOff = Math.max(guardOff, sturdy ? 0.25 : 0.4); if (Math.random() < 0.55) { guardOn = true; guardT = 1; }
+    } else if (g.asleep) g.wake();
+    else if (blocked) {
+      if (ATTACKS.has(g.action)) return res;
+      setAction('block'); if (ai) { if (Math.random() < 0.4) cd = Math.min(cd, 0.35); }
+      else { // the blade bounced off: he answers, and so does the man beside him
+        if (Math.random() < 0.75) { cd = -1; next = K.actions.includes('bash') && Math.random() < 0.4 ? 'bash' : K.actions[0]; }
+        for (const o of friends) if (o !== g && o.target === hero && o.engaged) o.press?.(0.6);
+      }
+    }
+    else if (flinchCd <= 0 && !(ATTACKS.has(g.action) && !fired && !broken && !ranged && !BREAKERS.has(hit.attack) && (committed || !ai && g.t > 0.2)) && !(ai && Math.random() < 0.55)) {
+      flinchCd = sturdy ? 2.5 : ai ? 1.6 : 0.85; setAction('flinch'); cd = Math.max(cd, 0.3); guardOff = Math.max(guardOff, sturdy ? 0.2 : rnd(0.05, 0.3)); guardOn = true; guardT = 1.5;
     }
     return res;
   }
@@ -133,7 +161,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
   function runAttack(T, d, dt) {
     const a = g.action, A = HUMAN_ACTIONS[a], k = g.t / A.impact, shot = a === 'shoot';
     if (!committed) {
-      faceYaw = T ? Math.atan2(T.position.x - position.x, T.position.z - position.z) : g.yaw; turnRate = shot ? 5 : 4;
+      faceYaw = T ? Math.atan2(T.position.x - position.x, T.position.z - position.z) : g.yaw; turnRate = shot ? 5 : 6;
       if (T && !shot && d > A.range * 0.72) { const v = a === 'heavy' ? 3.4 : 2.6; wantX = Math.sin(g.yaw) * v; wantZ = Math.cos(g.yaw) * v; }
       if (k >= COMMIT[a]) {
         committed = true; stepIn = T && !shot && d > 1.5 ? (a === 'heavy' ? 2.4 : 1.2) : 0;
@@ -142,6 +170,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
           aim.set(T.position.x + (v ? v.x * L : 0), T.position.y + 1.15, T.position.z + (v ? v.z * L : 0)); g.aimX = aim.x; g.aimY = aim.y; g.aimZ = aim.z;
         }
       }
+      if (feint && k >= 0.5) { setAction(null); cd = rnd(0.25, 0.7); return; }   // it was only meant to draw the eye
     } else { faceYaw = g.yaw; if (stepIn && !fired) { wantX = Math.sin(g.yaw) * stepIn; wantZ = Math.cos(g.yaw) * stepIn; } }
     if (fired || k < 1) return;
     fired = true;
@@ -174,6 +203,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
 
   // ---------- choosing (4-5 times a second) ----------
   function wanted(e, isHero, d) {
+    if (e.hiding) return false;
     if (isHero) { if (!sees && unseenT > 1.2 && !(order.type === 'attack' && forgetT <= 0)) return g.target === hero && forgetT <= 0; }
     else if (e.asleep) return order.type === 'attack' && d < 20;
     if (e.withdrawn) return false;
@@ -189,7 +219,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     if (!wanted(e, isHero, d)) return Infinity;
     let s = d;
     if (!nav.clear(position.x, position.z, e.position.x, e.position.z)) { s = nav.distance(position.x, position.z, e.position.x, e.position.z); if (s === Infinity || (order.type !== 'attack' && s > 38)) return Infinity; }
-    const n = crowd(e, isHero), most = isHero ? (archer ? HERO_ARCHERS : HERO_MELEE + 1) : CROWD;
+    const n = crowd(e, isHero), most = isHero ? (archer ? maxBows : maxMelee + 1) : CROWD;
     return s + n * (isHero ? 1.2 : 3) + (n >= most ? (isHero ? 14 : 40) : 0) - (e === g.target ? 3 : 0) - (isHero ? 5 + clamp(provoked, 0, 6) : 0) + (e.downed && !isHero ? -1.5 : 0);
   }
   function look() {
@@ -213,16 +243,16 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     if (bs === Infinity) best = null;
     for (const e of foes) { const s = score(e, false); if (s < bs) { bs = s; best = e; } }
     if (best !== g.target) {
-      const had = !!g.target; g.target = best; g.engaged = false; navT = 0; nearT = 0;
-      if (best && !had) shout(greek ? 0.12 : 0.3);
+      const had = !!g.target; g.target = best; if (best && best === hero) { guardOn = true; guardT = rnd(1.5, 3); } g.engaged = false; navT = 0; nearT = 0;
+      if (best && !had && Math.hypot(best.position.x - position.x, best.position.z - position.z) > 9) shout(0.15);
     }
     const T = g.target; if (!T) { g.engaged = false; return; }
-    const d = Math.hypot(T.position.x - position.x, T.position.z - position.z), cap = T === hero ? (archer ? HERO_ARCHERS : HERO_MELEE) : CROWD;
+    const d = Math.hypot(T.position.x - position.x, T.position.z - position.z), cap = T === hero ? (archer ? maxBows : maxMelee) : CROWD;
     let n = 0, far = null, fd = d + 1.5;
     for (const o of friends) if (o !== g && o.alive && o.target === T && o.engaged && (T !== hero || (o.role === 'archer') === archer)) {
       n++; const od = Math.hypot(o.position.x - T.position.x, o.position.z - T.position.z); if (od > fd && !ATTACKS.has(o.action)) { fd = od; far = o; }
       // men on the same foe spread around him
-      const a = wrapAngle(Math.atan2(position.x - T.position.x, position.z - T.position.z) - Math.atan2(o.position.x - T.position.x, o.position.z - T.position.z)); if (Math.abs(a) < 0.75) { side = a >= 0 ? 1 : -1; sideT = 1; }
+      const a = wrapAngle(Math.atan2(position.x - T.position.x, position.z - T.position.z) - Math.atan2(o.position.x - T.position.x, o.position.z - T.position.z)); if (Math.abs(a) < (T === hero ? 1.25 : 0.75)) { side = a >= 0 ? 1 : -1; sideT = 1; }
     }
     if (g.engaged && (n >= cap || d > 9 && !archer)) g.engaged = false;
     else if (!g.engaged && (d < 9 || archer)) { if (n < cap) g.engaged = true; else if (far) { far.engaged = false; g.engaged = true; } }
@@ -282,19 +312,19 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     faceYaw = to; turnRate = 7;
     if ((sideT -= dt) <= 0) { sideT = rnd(1.5, 4); if (Math.random() < 0.5) side = -side; }
     if (archer) { closeT = d < 2.8 ? closeT + dt : Math.max(0, closeT - dt * 0.5); if (closeT < 0.9 && bowman(T, d, to, dt)) return; }
-    const reach = HUMAN_ACTIONS[next].range, ring = g.engaged ? Math.max(reach, 2.3) + 0.75 : 5.2 + (g.id % 3) * 0.6, ready = g.engaged && cd <= 0 && (!isHero || sees || d < 4);
+    const reach = HUMAN_ACTIONS[next].range, ring = g.engaged ? Math.max(reach, 2.3) + 0.75 : 4.7 + (g.id % 3) * 0.6, ready = g.engaged && cd <= 0 && (!isHero || sees || d < 4);
     if (d > ring + 2 || !nav.clear(position.x, position.z, T.position.x, T.position.z)) {
       g.state = 'chase';
       const off = Math.min(d, 14) / 14 * lane * 2.2, straight = d < 25 && nav.isOpen(T.position.x + Math.cos(to) * off, T.position.z - Math.sin(to) * off); // come up in a loose line
-      goTo(T.position.x + (straight ? Math.cos(to) * off : 0), T.position.z - (straight ? Math.sin(to) * off : 0), d > ring + 4 ? K.run : K.run * 0.75, dt);
+      goTo(T.position.x + (straight ? Math.cos(to) * off : 0), T.position.z - (straight ? Math.sin(to) * off : 0), d > ring + 4 ? K.run * (isHero && drawing() ? 1.15 : 1) : K.run * 0.8, dt);
       if (d > 8 && (wantX || wantZ)) faceYaw = Math.atan2(wantX, wantZ);
       return;
     }
-    if (backT > 0) { backT -= dt; g.state = 'circle'; if (d < ring + 0.6) step(to + Math.PI + side * 0.5, K.walk * 1.25); return; }
+    if (backT > 0 && !(isHero && hero.action === 'drink')) { backT -= dt; g.state = 'circle'; if (d < ring + 0.6) step(to + Math.PI + side * 0.5, K.walk * 1.25); return; }
     if (ready) {
       if (next === 'bash' && d > 3.2 || (nearT += dt) > 2.2) { next = pickAttack(); nearT = 0; }
-      if (d <= HUMAN_ACTIONS[next].range + (next === 'thrust' ? -0.1 : 0.3)) { if (Math.abs(wrapAngle(to - g.yaw)) < 0.5 && mayStrike(T, next)) { nearT = 0; startAttack(next, T); return; } }
-      else { g.state = 'chase'; wantX = Math.sin(to) * K.walk * 1.7; wantZ = Math.cos(to) * K.walk * 1.7; return; }
+      if (d <= HUMAN_ACTIONS[next].range + (next === 'thrust' ? -0.1 : 0.3)) { if (Math.abs(wrapAngle(to - g.yaw)) < 0.5 && mayStrike(T, next)) { nearT = 0; startAttack(next, T); if (isHero && Math.random() < 0.2 && !boss) { let n = 0; for (const o of friends) if (o !== g && o.target === hero && o.engaged) n++; feint = n > 0; } return; } }
+      else { g.state = 'chase'; const v = isHero && (hero.action === 'drink' || drawing()) ? K.run : K.walk * (isHero ? 2 : 1.7); wantX = Math.sin(to) * v; wantZ = Math.cos(to) * v; return; }
     }
     g.state = 'circle';
     if (!g.engaged && isHero && shout(dt * 0.12)) return;
@@ -339,13 +369,16 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     if ((lookT -= dt) < 0) { lookT = rnd(2.5, 6); lookYaw = (order.type === 'follow' ? pool.fan.yaw : yaw) + rnd(-0.8, 0.8); }
     faceYaw = lookYaw; turnRate = 2; if (sinceHit > 6) g.hp = Math.min(g.maxHp, g.hp + 2 * dt);
   }
+  /** He strikes from behind his shield: until the blow is on its way he is still covered (not in the big two-step blow). */
+  const covered = () => ATTACKS.has(g.action) && g.action !== 'heavy' && g.action !== 'shoot' && !committed;
   function guarding(T, d, dt) {
-    guardOff -= dt; if ((guardT -= dt) <= 0) { guardOn = !guardOn; guardT = guardOn ? rnd(0.9, 2.2) : rnd(0.6, sturdy ? 0.9 : 1.5); }
+    guardOff -= dt; const careful = T === hero && T;
+    if ((guardT -= dt) <= 0) { guardOn = !guardOn; guardT = careful ? (guardOn ? rnd(2.5, 5) : rnd(0.25, boss ? 0.8 : 0.45)) : guardOn ? rnd(0.9, 2.2) : rnd(0.6, sturdy ? 0.9 : 1.5); }
     if (T && d < 3.8 && T.action !== reactedTo) { // the foe begins to strike: a quick man gets the shield up
       reactedTo = T.action; if ((T === hero ? !!T.action && /slash|thrust/.test(T.action) : melee(T)) && Math.random() < (sturdy ? 0.5 : 0.4)) { guardOn = true; guardT = 0.7; }
     }
-    const free = !g.action || g.action === 'block' || g.action === 'shout';
-    const up = K.shield && g.alive && free && guardOff <= 0 && (g.withdrawn || (T && (d < 7 ? guardOn || !g.engaged : d < 16 && T.role === 'archer')));
+    const free = !g.action || g.action === 'block' || g.action === 'shout' || covered();
+    const up = K.shield && g.alive && free && guardOff <= 0 && (g.withdrawn || (T && (d < 7 ? guardOn || !g.engaged : d < 18 && (T.role === 'archer' || careful && drawing()))));
     g.guard = damp(g.guard, up ? 1 : 0, up ? 9 : 12, dt);
   }
 
@@ -356,12 +389,23 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     time += dt; if (time > pool.clock) { pool.clock = time; if (hero) turnFan(dt); }
     pose.elapsed += dt; sinceHit += dt; flinchCd -= dt; cd -= dt; provoked -= dt; forgetT -= dt; unseenT += dt;
     wantX = wantZ = 0; faceYaw = g.yaw; turnRate = 7;
+    heroD = hero ? Math.hypot(hero.position.x - position.x, hero.position.z - position.z) : 0;
+    const siege = ctx.alarm && !ctx.war; maxMelee = siege ? 5 : 4; maxBows = siege ? 3 : 2; beat = siege ? 0.28 : 0.34;
+    const was = watching; watching = !greek && ctx.alarm === false && !raised;
+    if (watching && !was) { alert = false; g.target = null; g.engaged = false; if (g.mind === 'alert') g.mind = g.asleep ? 'asleep' : 'calm'; }
+    else if (was && !watching && raiseT < 0) raiseT = 0;
+    if (raiseT >= 0 && (raiseT -= dt) < 0 && !raised) {
+      raised = true; const post = was || !greek && ['patrol', 'sentry'].includes(order.type);
+      if (order.type === 'hide') g.order({ type: 'follow' }); else if (post) g.order({ type: 'attack', x: hero ? hero.position.x : position.x, z: hero ? hero.position.z : position.z });
+      watching = false; if (g.asleep) g.wake(); if (g.alive) { g.mind = 'alert'; g.aware = greek ? 0 : 1; notice(false); }
+    }
+    if (T_urge(hero)) cd = Math.min(cd, 0);
     if (g.target && (!g.target.alive || g.target.removed || g.target.withdrawn)) { const won = !g.target.alive; g.target = null; g.engaged = false; tick = Math.min(tick, rnd(0.1, 0.4)); if (won) cd = Math.max(cd, 0.5); }
     const frozen = !!ctx.frozen; let T = frozen ? null : g.target, d = T ? Math.hypot(T.position.x - position.x, T.position.z - position.z) : Infinity;
     if (g.alive && !g.downed && sinceHit > 3.5) g.poise = Math.min(g.maxPoise, g.poise + g.maxPoise * 0.35 * dt);
-    if (T === hero && T && g.engaged && d < 6 && /^(slash|thrust|hamstring)/.test(T.action || '') && Math.abs(wrapAngle(Math.atan2(position.x - T.position.x, position.z - T.position.z) - T.yaw)) > 0.6) cd -= dt; // his blade is busy elsewhere: press him
+    if (T === hero && T && g.engaged && d < 6 && /^(slash|thrust|hamstring)/.test(T.action || '') && Math.abs(wrapAngle(Math.atan2(position.x - T.position.x, position.z - T.position.z) - T.yaw)) > 0.6) cd -= dt * 1.5; // his blade is busy elsewhere: press him
     if (g.asleep && !frozen) { if (wakeT >= 0 && (wakeT -= dt) < 0) g.wake(); }
-    if (g.alive && !g.asleep && !frozen && (tick -= dt) <= 0) { tick = 0.18 + Math.random() * 0.07; if (!g.withdrawn && !ATTACKS.has(g.action)) { choose(); T = g.target; d = T ? Math.hypot(T.position.x - position.x, T.position.z - position.z) : Infinity; } if (!T) station(ctx); }
+    if (!watching && g.alive && !g.asleep && !frozen && (tick -= dt) <= 0) { tick = (heroD > 45 ? 0.4 : 0.18) + Math.random() * 0.07; if (!g.withdrawn && !ATTACKS.has(g.action)) { choose(); T = g.target; d = T ? Math.hypot(T.position.x - position.x, T.position.z - position.z) : Infinity; } if (!T) station(ctx); }
     if (ATTACKS.has(g.action) && !committed && !T) setAction(null);
     if (frozen && g.action === 'shout') setAction(null);
 
@@ -371,21 +415,46 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
       if (g.action === 'sleep') g.t %= 1; else g.t = Math.min(1, g.t);
       if (ATTACKS.has(g.action)) runAttack(T, d, dt);
       else if (g.action === 'shout') {
-        if (T) faceYaw = Math.atan2(T.position.x - position.x, T.position.z - position.z);
+        const F = T || (g.calls && hero); if (F) { faceYaw = Math.atan2(F.position.x - position.x, F.position.z - position.z); turnRate = 5; }
         if (before < A.impact && g.t >= A.impact) { events.emit('soldier:shout', { soldier: g }); if (g.calling) { g.calling = false; events.emit('troy:reinforce', { x: position.x, z: position.z, n: 2, soldier: g }); } }
       }
       if (g.action === 'rise') g.poise = g.maxPoise * g.t;
       if (g.action && g.t >= 1 && g.action !== 'die') finish(T, d);
+    } else if (g.alive && !frozen && watching) {
+      if (g.mind === 'alert') call();
+    } else if (g.alive && !frozen && order.type === 'hide') {
+      if (Math.hypot(order.x - position.x, order.z - position.z) > 0.6) { goTo(order.x, order.z, K.walk, dt); if (wantX || wantZ) faceYaw = Math.atan2(wantX, wantZ); } else { hiding = g.hiding = true; g.state = 'hide'; if ((lookT -= dt) < 0) { lookT = rnd(3, 7); lookYaw = startYaw + rnd(-0.7, 0.7); } faceYaw = lookYaw; turnRate = 1; }
     } else if (g.alive && !frozen) {
       if (phaseDue) { phaseDue = false; phase++; if (phase < 2 && g.hp <= g.maxHp * 0.3) phaseDue = true; g.calling = true; setAction('shout'); cd = 0.4; }
       else if (g.withdrawn) withdraw(dt);
       else if (T) fight(T, d, dt);
       else idle(hero ? Math.hypot(hero.position.x - position.x, hero.position.z - position.z) : 0, dt);
     } else if (g.alive) g.state = 'idle';
+    if (watching && !frozen && g.alive) night(dt);
     guarding(T, d, dt);
-    if (g.action === 'die' && g.t >= 1 && (corpseT += dt) > CORPSE + SINK) { g.removed = true; g.model.root.visible = false; return; }
+    if (g.action === 'die' && g.t >= 1 && (corpseT += ctx.alarm === false && corpseT < CORPSE ? dt * 0.03 : dt) > CORPSE + SINK) { g.removed = true; g.model.root.visible = false; return; }
     move(dt); sync(dt, T, d);
   }
+  const drawing = () => !!hero && (hero.aiming || hero.action === 'throw' || hero.draw > 0);
+  /** He is drinking, or busy with his bow, right in front of us. */
+  const T_urge = h => h && g.target === h && g.engaged && heroD < 8 && (h.action === 'drink' || drawing());
+  /** Sure of what he sees: he takes a breath and shouts. */
+  function call() { setAction('shout'); g.calls = true; dur = SHOUT; }
+  function spotted(quiet) {
+    if (g.mind === 'alert' || !g.alive) return; g.asleep = false; g.mind = 'alert'; g.aware = 1;
+    events.emit('soldier:spotted', { soldier: g }); events.emit('giant:aggro', { giant: g });
+    if (!quiet || !g.action) call();
+    for (const o of pool.all) if (o !== g) o.hear(position.x, position.z, 14);
+  }
+  function night(dt) {
+    if (g.asleep) { // only real noise close by wakes him
+      const loud = hero && hero.alive !== false && hero.action !== 'takedown' ? (hero.noise || 0) * 0.5 : 0;
+      slept = heroD < loud ? slept + dt : 0; if (slept > 0.6) { slept = 0; g.wake(); g.mind = 'calm'; watch.suspect(hero.position.x, hero.position.z, 0.45); } return;
+    }
+    if (g.mind === 'alert' || g.downed || g.action === 'wake' && g.t < 0.6) return;
+    if (watch.update(dt, hero, friends, !g.action)) spotted();
+  }
+  g.press = s => { cd -= s; };
   function turnFan(dt) {
     const f = pool.fan, v = hero.velocity; if (!f.set) { f.set = true; f.yaw = hero.yaw || 0; }
     if (v && Math.hypot(v.x, v.z) > 1.5 && !hero.action) f.yaw = turnToward(f.yaw, Math.atan2(v.x, v.z), 1.6 * dt);
@@ -393,13 +462,14 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
   function finish(T, d) {
     const a = g.action;
     if (a === 'fall') return setAction('downed'); if (a === 'downed') return setAction('rise');
-    setAction(null);
+    const called = g.calls; setAction(null);
+    if (a === 'shout' && called && g.alive) { events.emit('troy:alarm', { soldier: g }); return; }
     if (a === 'rise') { g.poise = g.maxPoise; cd = Math.max(cd, 0.6); sinceHit = 99; guardOn = true; guardT = 1.2; }
     if (!ATTACKS.has(a)) return;
     if (a === 'shoot') { cd = T === hero ? rnd(1.6, 3) : rnd(1.2, 2.6); return; }
     next = pickAttack();
     if (boss && chain < 1 + phase && T && d < 3.6 && Math.random() < 0.3 + phase * 0.22) { chain++; if (next === 'heavy' && chain > 1) next = 'slash'; cd = 0; backT = 0; return; }
-    chain = 0; backT = rnd(0.45, 0.95); cd = T === hero ? (boss ? rnd(0.9, 1.7) - phase * 0.2 : rnd(1, 2.1)) : rnd(1, 2.3); guardOn = Math.random() < 0.7; guardT = rnd(0.8, 1.6);
+    chain = 0; backT = T === hero ? rnd(0.1, 0.45) : rnd(0.45, 0.95); cd = T === hero ? (boss ? rnd(0.9, 1.7) - phase * 0.2 : rnd(0.1, 0.9)) : rnd(1, 2.3); guardOn = T === hero || Math.random() < 0.7; guardT = rnd(1, 2); if (T === hero) guardOff = boss ? rnd(0.45, 0.7) : rnd(0.2, 0.45);   // the moment after his blow is the moment to strike him
   }
   function move(dt) {
     const solid = g.alive && !g.downed && !g.asleep, wl = Math.hypot(wantX, wantZ);
@@ -427,11 +497,14 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
   function sync(dt, T, d) {
     const root = model.root; root.position.copy(position); if (corpseT > CORPSE) root.position.y -= 0.9 * (corpseT - CORPSE) / SINK; root.rotation.y = g.yaw;
     pose.turn = damp(pose.turn, wrapAngle(g.yaw - lastYaw) / dt, 10, dt); lastYaw = g.yaw;
-    pose.action = g.action; pose.t = g.t; pose.guard = g.guard; pose.alert = damp(pose.alert, T || g.withdrawn ? 1 : alert && !greek ? 0.5 : 0.15, 4, dt);
+    pose.action = g.action; pose.t = g.t; pose.guard = g.guard; pose.alert = damp(pose.alert, watching ? (g.mind === 'calm' ? 0.1 : 1) : T || g.withdrawn ? 1 : alert && !greek ? 0.5 : 0.15, 4, dt);
     const shot = g.action === 'shoot', k = shot ? g.t / HUMAN_ACTIONS.shoot.impact : 0;
     pose.draw = shot && k < 1 ? clamp((k - 0.2) / 0.6, 0, 1) : 0;
     pose.aimPitch = damp(pose.aimPitch, T && archer ? clamp(Math.atan2(T.position.y - position.y, Math.max(d, 1)) + d * 0.0055, -0.6, 0.6) : 0, 8, dt);
-    model.animate(pose, dt); model.updateHitSpheres();
+    pose.sneak = hiding || (order.type === 'hide' && g.alive) ? 1 : 0; pose.search = watching && g.state === 'searching' && pose.speed < 0.4 ? 1 : 0; pose.lookX = watching && g.mind !== 'calm' && g.lookAt != null ? clamp(wrapAngle(g.lookAt - g.yaw), -1.2, 1.2) : 0;
+    pose.rally = greek && g.alive && !g.action && goalRun && order.type === 'attack' && !T ? 1 : 0; pose.dieKind = g.dieKind;
+    pose.lod = heroD > 30 ? 1 : 0; animT += dt;
+    if (heroD < 45 || (g.id + Math.round(time * 60)) % 3 === 0 || animT > 0.07) { model.animate(pose, animT); animT = 0; } model.updateHitSpheres();
     if (flash > 0) { flash = Math.max(0, flash - dt * 6); model.setFlash(flash); }
   }
   function dispose() {

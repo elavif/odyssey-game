@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { createTroyWorld, PLACES, STREETS } from '../js/troy/layout.js';
+import { createTroyWorld, PLACES, STREETS, SENTRIES, PATROLS, lightAt } from '../js/troy/layout.js';
 import { createEvents } from '../js/core/events.js';
 import { createSoldier } from '../js/troy/soldier.js';
 import { createMissiles } from '../js/troy/missiles.js';
 import { createTroyNav } from '../js/troy/nav.js';
 import { moveOnGround } from '../js/core/physics.js';
+import { sees } from '../js/troy/soldier-watch.js';
 import { ATTACKS } from '../js/troy/soldier-util.js';
 const DT = 1 / 60, ROLES = ['spearman', 'swordsman', 'spearman', 'archer', 'swordsman', 'spearman', 'captain', 'archer', 'swordsman', 'spearman'];
 
@@ -19,7 +20,7 @@ function stage(gate = true) {
     add(faction, role, x, z, o = {}) { const s = createSoldier({ scene, world, combat, events, missiles, faction, role, x, z, ...o }); ctx[faction + 's'].push(s); return s; },
     step(n = 1, each) {
       for (let i = 0; i < n; i++) {
-        each?.(S); S.time += DT; const t = performance.now(), all = [...ctx.greeks, ...ctx.trojans];
+        each?.(S); S.time += DT; const t = performance.now(), all = S.trojansFirst ? [...ctx.trojans, ...ctx.greeks] : [...ctx.greeks, ...ctx.trojans];
         for (const s of all) s.update(DT, ctx); missiles.update(DT, ctx);
         const e = performance.now() - t; S.ms += e; S.frames++; if (e > S.worst && S.frames > 60) S.worst = e;
         const m = ctx.trojans.filter(s => s.alive && s.target === hero && ATTACKS.has(s.action)), bows = m.filter(s => s.action === 'shoot').length;
@@ -122,26 +123,95 @@ function mixed() { // hero idle among seven allies against thirteen, more joinin
   const onHero = []; S.step(60 * 40, () => { if (S.frames % 120 === 0) onHero.push(S.ctx.trojans.filter(s => s.target === h).length); });
   return { ...S.sum(), left: alive(S.ctx.greeks) + ':' + alive(S.ctx.trojans), hits: h.hits, onHero: onHero.join(' '), maxMelee: S.maxMelee, maxBow: S.maxBow };
 }
-async function real(role = 'swordsman', n = 5, allies = 0, secs = 60) { // the real hero and combat, played by a simple bot that rolls when a blow is due
-  const [{ createCombat }, { createHero }, { createHeroModel }, { createInput }] = await Promise.all([import('../js/combat/combat.js'), import('../js/hero/hero.js'), import('../js/hero/heroModel.js'), import('../js/core/input.js')]);
-  const out = {}; for (const bot of ['stand', 'fight']) {
-    const scene = new THREE.Scene(), world = createTroyWorld(), events = createEvents(), camera = new THREE.PerspectiveCamera(50, 1.6, .1, 500), input = createInput(document.createElement('div')); input.enabled = true;
-    const combat = createCombat({ scene, world, camera, events }), hero = createHero({ scene, camera, world, input, combat, events, model: createHeroModel() }), missiles = createMissiles({ scene, world, events }), trojans = [], greeks = [], log = {};
-    for (const k of ['hero:hit', 'hero:dodged', 'giant:hit', 'giant:died', 'giant:attack', 'clash', 'greek:hit', 'giant:downed']) events.on(k, () => log[k] = (log[k] || 0) + 1); let taken = 0; events.on('hero:hit', e => { taken += e.amount; hero.hp = 100; });
-    let byHero = 0; events.on('giant:died', e => { if (e.byHero) byHero++; });
-    combat.setActors(hero, trojans); hero.respawn({ x: 0, z: -14, yaw: 0 });
-    for (let i = 0; i < n; i++) trojans.push(createSoldier({ scene, world, combat, events, missiles, faction: 'trojan', role: role === 'mix' ? ROLES[i % 10] : role, x: -6 + i * 3 % 13, z: 6 + i % 3 * 2, yaw: Math.PI })); for (let i = 0; i < allies; i++) greeks.push(createSoldier({ scene, world, combat, events, missiles, faction: 'greek', role: ROLES[i], x: i * 2 - 3, z: -17 }));
-    for (const t of trojans) t.order({ type: 'attack' }); const ctx = { hero, trojans, greeks }; let t = 0, press = 0, doneAt = 0, nan = 0;
-    while (t < secs) { t += DT; const near = trojans.filter(s => s.alive).sort((a, b) => a.position.distanceTo(hero.position) - b.position.distanceTo(hero.position))[0];
-      if (!near) { doneAt = t; break; }
-      if (bot === 'fight') { hero.cameraYaw = Math.atan2(near.position.x - hero.position.x, near.position.z - hero.position.z); const d = near.position.distanceTo(hero.position); if (d > 2.4) input.down('fwd'); else input.up('fwd');
-        const threat = trojans.some(s => s.target === hero && ATTACKS.has(s.action) && s.action !== 'shoot' && s.t > .42 && s.t < .55 && s.position.distanceTo(hero.position) < 3.2); input.up('roll'); input.up('attack'); if (threat && hero.stamina > 40) input.down('roll'); else if ((press += DT) > .3 && d < 3) { press = 0; input.down('attack'); } }
-      hero.update(DT); for (const s of [...trojans, ...greeks]) s.update(DT, ctx); missiles.update(DT, ctx); combat.update(DT); input.endFrame(); if (!Number.isFinite(hero.position.x + hero.hp)) nan++; }
-    out[bot] = { doneAt: +doneAt.toFixed(1), byHero, taken, left: trojans.filter(s => s.alive).length, allies: greeks.filter(s => s.alive).length, nan, log };
-  } return out;
+// ---- the real hero and combat, played by a bot that fights with sense: watches shields, rolls from about half of the blows, drinks when hurt
+let mods;
+async function load() { const m = await Promise.all([import('../js/combat/combat.js'), import('../js/hero/hero.js'), import('../js/hero/heroModel.js'), import('../js/core/input.js')]); mods = Object.assign({}, ...m); }
+function arena(hx, hz, yaw = 0, wine = 5) {
+  const { createCombat, createHero, createHeroModel, createInput } = mods, scene = new THREE.Scene(), world = createTroyWorld(), events = createEvents(), camera = new THREE.PerspectiveCamera(50, 1.6, .1, 500), input = createInput(document.createElement('div')); input.enabled = true;
+  const combat = createCombat({ scene, world, camera, events }), hero = createHero({ scene, camera, world, input, combat, events, model: createHeroModel(), stealth: true, maxTargets: 2, wine }), missiles = createMissiles({ scene, world, events }), trojans = [], greeks = [], ctx = { hero, trojans, greeks, alarm: true, war: false };
+  combat.setActors(hero, trojans); hero.respawn({ x: hx, z: hz, yaw });
+  const A = { scene, world, events, input, combat, hero, missiles, trojans, greeks, ctx, t: 0, log: {}, nav: createTroyNav(world), ms: 0, n: 0,
+    add(f, role, x, z, o = {}) { const s = createSoldier({ scene, world, combat, events, missiles, faction: f, role, x, z, ...o }); (f === 'greek' ? greeks : trojans).push(s); return s; },
+    step() { A.t += DT; hero.update(DT); const q = performance.now(); for (const l of [trojans, greeks]) for (let i = 0; i < l.length; i++) l[i].update(DT, ctx); missiles.update(DT, ctx); A.ms += performance.now() - q; A.n++; combat.update(DT); input.endFrame(); for (const l of [trojans, greeks]) for (let i = l.length - 1; i >= 0; i--) if (l[i].removed) { l[i].dispose(); l.splice(i, 1); } } };
+  const emit = events.emit; events.emit = (n, p) => { A.log[n] = (A.log[n] || 0) + 1; return emit(n, p); };
+  return A;
 }
+function makeBot(A, skill = .5) {
+  const { hero, input, trojans } = A; let press = 0, think = 0, rolled = new WeakMap(), rollT = 0, dir = 1, hold = 0, seen = new Set(), next = seen;
+  const key = (k, on) => on ? input.down(k) : input.up(k);
+  return () => {
+    for (const k of ['attack', 'alt', 'roll', 'drink']) input.up(k); press -= DT; rollT -= DT; hold -= DT;
+    const foes = trojans.filter(s => s.alive).map(s => ({ s, d: s.position.distanceTo(hero.position) })).sort((a, b) => a.d - b.d); if (!foes.length || !hero.alive) { key('fwd', false); key('back', false); return; }
+    // whom: the nearest, or a near one who is open
+    const isOpen = f => f.s.guard < .5 || f.s.downed || Math.abs(Math.atan2(Math.sin(Math.atan2(hero.position.x - f.s.position.x, hero.position.z - f.s.position.z) - f.s.yaw), Math.cos(Math.atan2(hero.position.x - f.s.position.x, hero.position.z - f.s.position.z) - f.s.yaw))) > 1.2;
+    if ((think -= DT) <= 0) { think = .22; seen = next; next = new Set(foes.filter(isOpen).map(f => f.s)); } const open = f => seen.has(f.s) || f.s.downed; // he sees with a human delay
+    const T = foes.find(f => f.d < 3.4 && open(f)) || foes[0]; hero.cameraYaw = Math.atan2(T.s.position.x - hero.position.x, T.s.position.z - hero.position.z);
+    for (const f of foes) { const s = f.s; if (!ATTACKS.has(s.action) || s.target !== hero || s.action === 'shoot' || f.d > 4.2) continue;
+      const k = s.t / .54; if (k > .72 && !rolled.has(s)) { rolled.set(s, 1); if (Math.random() < skill && hero.stamina > 20) { dir = Math.random() < .5 ? -1 : 1; key('left', dir < 0); key('right', dir > 0); key('fwd', false); key('back', false); input.down('roll'); rollT = .25; return; } } }
+    for (const f of foes) if (!ATTACKS.has(f.s.action)) rolled.delete(f.s);
+    if (rollT > 0) return; key('left', false); key('right', false);
+    const want = hero.hp < 45 && hero.wine > 0; if (want && (foes[0].d > 3.5 || hero.hp < 25)) { input.down('drink'); key('back', true); key('fwd', false); return; }
+    if (want || hero.stamina < 25) { key('back', true); key('fwd', false); return; }
+    key('back', false); key('fwd', T.d > 2.3);
+    if (T.d < 3 && press <= 0) { if (open(T)) { press = .3; input.down('attack'); } else if (Math.random() < .02) { press = .9; input.down('alt'); } else if (Math.random() < .006) { press = .4; input.down('attack'); } }
+  };
+}
+/** rounds fights of the hero alone (or with Menelaus) against a set of men; share won, time, wine left */
+async function trial(roles, { rounds = 12, secs = 60, menelaus = false, skill = .5, x = 0, z = -10, ctx = {}, wine = 5 } = {}) {
+  await load(); const res = []; for (let r = 0; r < rounds; r++) {
+    const A = arena(x, z, Math.PI, wine); Object.assign(A.ctx, ctx); if (menelaus) A.add('greek', 'menelaus', x + 2, z + 1); roles.forEach((k, i) => { const a = Math.PI + (i - (roles.length - 1) / 2) * .5; A.add('trojan', k, x + Math.sin(a) * 9, z + Math.cos(a) * 9).order({ type: 'attack' }); });
+    A.events.on('troy:reinforce', e => { for (let i = 0; i < e.n; i++) A.add('trojan', i % 2 ? 'spearman' : 'swordsman', e.x + (i % 2 ? 10 : -10), e.z).order({ type: 'attack' }); });
+    const bot = makeBot(A, skill), goal = roles.includes('deiphobus') ? A.trojans.find(s => s.boss) : null; while (A.t < secs && A.hero.alive && (goal ? goal.alive : A.trojans.some(s => s.alive))) { bot(); A.step(); }
+    res.push({ win: A.hero.alive && A.t < secs, t: +A.t.toFixed(0), hp: Math.round(A.hero.hp), wine: A.hero.wine, left: goal ? +(goal.hp / goal.maxHp).toFixed(2) : A.trojans.filter(s => s.alive).length, hits: A.log['giant:hit'] || 0, shield: A.log.clash || 0, taken: A.log['hero:hit'] || 0, att: A.log['giant:attack'] || 0, men: menelaus ? +(A.greeks[0].hp / A.greeks[0].maxHp).toFixed(2) : undefined });
+  }
+  return { won: res.filter(r => r.win).length + '/' + rounds, meanT: +(res.reduce((a, r) => a + r.t, 0) / rounds).toFixed(0), runs: res.slice(0, 12).map(r => `${r.win ? 'W' : 'L'}${r.t}s left${r.left} wine${r.wine} hit${r.hits} sh${r.shield} tk${r.taken} at${r.att}${r.men !== undefined ? ' m' + r.men : ''}`) };
+}
+// ---- sneaking
+const ROUTES = { east: [[.3, 5], [13, 20], [22.5, 14], [28.5, 14], [28.5, 30], [28.5, 44], [28.5, 57.5], [16, 57.5], [10, 62], [7.5, 61.5]], west: [[-.3, 5], [-20, 3], [-33.5, 4], [-33.5, 20], [-33.5, 40], [-33.5, 59.5], [-16, 59.5], [-5, 58], [4.9, 62]], street: [[0, 20], [0, 40], [2, 55], [5, 62]] };
+function watchmen(A) { for (const s of SENTRIES) A.add('trojan', s.role, s.x, s.z, { yaw: s.yaw, asleep: !!s.asleep }).order({ type: 'sentry', x: s.x, z: s.z, yaw: s.yaw }); for (const p of PATROLS) A.add('trojan', p.role, p.points[0][0], p.points[0][1]).order({ type: 'patrol', ...p }); }
+async function night(route = 'east', { rounds = 8, run = false, kill = true, secs = 240 } = {}) {
+  await load(); const res = []; for (let r = 0; r < rounds; r++) {
+    const A = arena(0, 9.6, 0), { hero, input, trojans } = A; A.ctx.alarm = false; let spot = null; A.events.on('troy:alarm', () => A.ctx.alarm = true); watchmen(A); A.events.on('soldier:spotted', e => spot ||= `${e.soldier.role}@${e.soldier.position.x.toFixed(0)},${e.soldier.position.z.toFixed(0)}`);
+    for (let i = 0; i < r * 180; i++) { for (const s of trojans) s.update(DT, { ...A.ctx, hero: null }); } // the rounds are at a different point each time
+    const path = ROUTES[route]; let k = 0, out = { x: 0, z: 0 }, kills = 0, wait = 0, peak = 0; A.events.on('hero:takedown', () => kills++);
+    while (A.t < secs && hero.alive && k < path.length && !A.ctx.alarm) {
+      input.up('sneak'); input.up('interact'); if (!run && !hero.sneaking && !hero.action) input.down('sneak');
+      if (Math.hypot(path[k][0] - hero.position.x, path[k][1] - hero.position.z) < 1.1) { k++; continue; }
+      A.nav.direction(hero.position.x, hero.position.z, path[k][0], path[k][1], out); let go = 1; const X = hero.position.x, Z = hero.position.z;
+      if (!run) { // would somebody see me one or three steps ahead? then wait, or go back
+        const walks = s => Math.hypot(s.vx || 0, s.vz || 0) > .5, face = (s, x, z) => Math.cos(Math.atan2(x - s.position.x, z - s.position.z) - s.yaw), awake = trojans.filter(s => s.alive && !s.asleep);
+        const danger = (x, z) => awake.some(s => { const d = Math.hypot(s.position.x - x, s.position.z - z); return sees(A.world, s, { x, y: 1, z }, true, walks(s) ? 1.2 : 1) >= 0 && (walks(s) || s.aware > .12 || d < 4) || d < 9 && walks(s) && face(s, x, z) > .5; });
+        const from = k ? path[k - 1] : path[0], legClear = () => { for (let u = 0; u <= 1; u += .1) { const x = X + (path[k][0] - X) * u, z = Z + (path[k][1] - Z) * u; if (awake.some(s => walks(s) && Math.hypot(s.position.x - x, s.position.z - z) < 12 && face(s, x, z) > 0)) return false; } return true; };
+        const prey = trojans.find(s => s.alive && !s.asleep && s.position.distanceTo(hero.position) < (walks(s) ? 6 : 3.2) && face(s, X, Z) < -.25 && Math.abs(s.position.z - 62) > 3.5);
+        if (danger(X, Z)) go = -1; else if (kill && prey) { const q = Math.hypot(prey.position.x - X, prey.position.z - Z); out.x = (prey.position.x - X) / q; out.z = (prey.position.z - Z) / q; if (prey.canTakedown(hero)) input.down('interact'); } else if (danger(X + out.x * 1.5, Z + out.z * 1.5) || danger(X + out.x * 3.5, Z + out.z * 3.5) || k && Math.hypot(from[0] - X, from[1] - Z) < 1.5 && !legClear()) go = 0;
+        if (go < 0) { const q = trojans.filter(s => s.alive && !s.asleep).sort((a, b) => a.position.distanceTo(hero.position) - b.position.distanceTo(hero.position))[0].position, dq = Math.hypot(q.x - X, q.z - Z); let i = Math.min(k, path.length - 1); while (i > 0 && Math.hypot(path[i][0] - q.x, path[i][1] - q.z) < dq + 6) i--; const b = path[i]; k = Math.min(k, i + 1); A.nav.direction(X, Z, b[0], b[1], out); } if (!go) wait += DT;
+      } else input.down('sprint');
+      hero.cameraYaw = Math.atan2(out.x, out.z); if (go) input.down('fwd'); else input.up('fwd'); A.step(); if (T.trace && A.n % 20 === 0) { const q = trojans.filter(s => s.alive && !s.asleep).sort((a, b) => a.position.distanceTo(hero.position) - b.position.distanceTo(hero.position))[0]; if (q && q.position.distanceTo(hero.position) < 12) T.trace.push(`${A.t.toFixed(1)} h${hero.position.x.toFixed(0)},${hero.position.z.toFixed(1)} ${go} n${hero.noise} ${hero.sneaking ? 's' : 'u'} | ${q.mind} ${q.position.x.toFixed(0)},${q.position.z.toFixed(1)} y${q.yaw.toFixed(1)} a${q.aware.toFixed(2)}`); } for (const s of trojans) if (!s.asleep) peak = Math.max(peak, s.aware);
+    }
+    res.push(`${k >= path.length ? 'GATE' : A.ctx.alarm ? 'ALARM' : 'late'} ${A.t.toFixed(0)}s at ${hero.position.x.toFixed(0)},${hero.position.z.toFixed(0)} kills${kills} wait${wait.toFixed(0)} spot ${spot} susp${A.log['soldier:suspicious'] || 0} calm${A.log['soldier:calm'] || 0} peak${peak.toFixed(2)}`);
+  }
+  return res;
+}
+function senses() { // one guard looking north (-z); how long until he is sure, in many situations
+  const r = {}, go = (x, z, o = {}, secs = 12, gy = Math.PI, gx = 0, gz = 20) => { const S = stage(false); S.ctx.alarm = false; const h = S.hero; h.position.set(x, 1, z); Object.assign(h, { noise: 0, sneaking: false }, o); const g = S.add('trojan', 'spearman', gx, gz, { yaw: gy, asleep: o.asleep }); g.order({ type: 'sentry', x: gx, z: gz, yaw: gy }); let a = 0, al = 0; S.events.on('soldier:spotted', () => a ||= S.time); S.events.on('troy:alarm', () => al ||= S.time); let sus = 0; S.events.on('soldier:suspicious', () => sus ||= S.time); S.step(60 * secs, o.move && (() => o.move(h, S.time, S))); return { susp: +sus.toFixed(1), spotted: +a.toFixed(1), alarm: +al.toFixed(1), aware: +g.aware.toFixed(2), mind: g.mind, at: [+g.position.x.toFixed(1), +g.position.z.toFixed(1)] }; };
+  r.near = go(3, 16); r.mid = go(4, 12.5); r.edge = go(8, 10.5); r.far = go(8, -12); r.crouchMid = go(6, 13, { sneaking: true }); r.crouchNear = go(2.5, 16, { sneaking: true }); r.behind = go(0, 23.2); r.behindSneakMoving = go(0, 21.9, { sneaking: true, noise: 1.2 }); r.behindRun = go(1, 24.5, { noise: 6 }, 3); r.wall = go(-12, 34, {}, 8, -Math.PI / 2, 0, 30); r.runHeardThenGone = go(0, 24, { move: (h, t) => { h.noise = t < .6 ? 6 : 0; if (t > .7) h.position.set(-33, 1, 40); } }, 25);
+  r.cartCrouched = go(-4.6, 30.9, { sneaking: true }, 10, Math.PI, -4.6, 39); r.cartStanding = go(-4.6, 30.9, {}, 10, Math.PI, -4.6, 39); r.sleepSneak = go(0, 21.5, { asleep: true, sneaking: true, noise: 1.2 }); r.sleepWalk = go(0, 21.4, { asleep: true, noise: 3 }); r.sleepSprint = go(0, 24, { asleep: true, noise: 12 });
+  // a killed shouter, a corpse, a scream, the takedown
+  let S = stage(false); S.ctx.alarm = false; S.hero.position.set(0, 1, 16); let g = S.add('trojan', 'spearman', 0, 20, { yaw: Math.PI }), b = S.add('trojan', 'swordsman', 0, 30, { yaw: Math.PI }); let when = 0; S.events.on('soldier:spotted', () => when = S.time); while (!when) S.step(1); S.step(50); g.takeHit({ damage: 9999, part: 'torso', point: g.position, dir: new THREE.Vector3(0, 0, 1), weapon: 'bow', attack: 'shot' }); S.hero.position.set(-33, 1, 40); S.step(300); r.shouter = { spottedAt: when, alarm: S.log['troy:alarm'] || 0, mate: b.mind, mateAt: b.position.z }; S.step(1800); r.mateLater = [b.mind, b.position.z];
+  S = stage(false); S.ctx.alarm = false; S.hero.position.set(0, 1, 21.5); S.hero.sneaking = true; g = S.add('trojan', 'spearman', 0, 20, { yaw: Math.PI }); b = S.add('trojan', 'swordsman', 3, 31, { yaw: 0 }); S.step(5); const c = g.canTakedown(S.hero), no = (S.hero.position.z = 18.5, g.canTakedown(S.hero)); S.hero.position.z = 21.5; const R = g.takeHit({ damage: 9999, part: 'torso', point: g.position, dir: new THREE.Vector3(0, 0, -1), weapon: 'sword', attack: 'takedown', silent: true, by: S.hero }); S.hero.position.set(-33, 1, 40); S.step(60); const quiet = b.mind; b.order({ type: 'patrol', points: [[3, 31], [0, 26]], wait: 1 }); S.step(60 * 12); r.takedown = { behind: c, front: no, killed: R.killed, quiet, afterSeeingCorpse: b.mind, aware: b.aware, susp: S.log['soldier:suspicious'] };
+  S = stage(false); S.ctx.alarm = false; S.hero.position.set(-33, 1, 40); g = S.add('trojan', 'spearman', 0, 30); S.step(5); S.events.emit('villager:scream', { villager: { position: { x: 0, z: 40 } } }); S.step(240); r.scream = [g.mind, g.position.z]; const gr = S.add('greek', 'spearman', 2, 6); gr.order({ type: 'hide', x: 1, z: 5 }); S.step(240); r.hide = [gr.state, gr.action, gr.t]; S.events.emit('troy:alarm', {}); S.step(200); r.hideAfter = [gr.orderType, gr.action, g.mind, g.target === S.hero];
+  return r;
+}
+async function siege() { // the alarm was raised at the horse: men keep coming
+  await load(); const out = []; for (let r = 0; r < 8; r++) { const A = arena(0, 14, 0), bot = makeBot(A); let next = 2, n = 0, mm = 0, mb = 0; for (const s of SENTRIES) A.add('trojan', s.role, s.x, s.z).order({ type: 'attack' }); while (A.t < 90 && A.hero.alive) { if (A.t > next && A.trojans.filter(s => s.alive).length < 16) { next += 3; for (const k of ['spearman', 'swordsman', 'archer']) { const q = [[0, -18], [-28, 3], [28, -7]][n++ % 3]; A.add('trojan', k, q[0], q[1]).order({ type: 'attack' }); } } bot(); A.step(); const at = A.trojans.filter(s => s.alive && s.target === A.hero && ATTACKS.has(s.action)), bw = at.filter(s => s.action === 'shoot').length; mm = Math.max(mm, at.length - bw); mb = Math.max(mb, bw); } out.push([+A.t.toFixed(0), A.log['giant:died'] || 0, mm, mb]); } return out;
+}
+function war(gap = 0) { // 36 against 28 in the streets, the hero looks on from far (gap) or stands near
+  const S = stage(); S.ctx.alarm = true; S.ctx.war = true; const h = S.hero; h.position.set(0, 1, gap ? 60 : 0); h.god = true; for (let i = 0; i < 36; i++) S.add('greek', ROLES[i % 10], (i % 7 - 3) * 1.5, -8 + (i / 7 | 0) * 1.7).order({ type: 'attack', x: 0, z: -50 }); for (let i = 0; i < 28; i++) S.add('trojan', ROLES[i % 10], (i % 6 - 2.5) * 1.6, -40 - (i / 6 | 0) * 1.7).order({ type: 'attack', x: 0, z: 0 });
+  const o = []; for (let i = 0; i < 10; i++) { S.step(600); o.push(alive(S.ctx.greeks) + ':' + alive(S.ctx.trojans)); } return { ...S.sum(), log: undefined, o: o.join(' ') };
+}
+function even(tFirst = false, flip = false) { const o = []; for (let r = 0; r < 10; r++) { const S = stage(); S.trojansFirst = tFirst; const gz = flip ? -88 : -64, tz = flip ? -64 : -88; S.ctx.alarm = S.ctx.war = true; S.hero.alive = false; S.hero.position.set(8, 1, -70); for (let i = 0; i < 10; i++) { S.add('greek', ROLES[i], (i % 5 - 2) * 1.8, gz + (i > 4 ? 2 : 0)).order({ type: 'attack' }); S.add('trojan', ROLES[i], (i % 5 - 2) * 1.8, tz - (i > 4 ? 2 : 0)).order({ type: 'attack' }); } let first = 0; while (S.time < 400 && alive(S.ctx.greeks) && alive(S.ctx.trojans)) { S.step(30); if (!first && alive(S.ctx.greeks) + alive(S.ctx.trojans) < 19) first = S.time; } o.push(`${alive(S.ctx.greeks)}:${alive(S.ctx.trojans)} ${S.time.toFixed(0)}s first death ${first.toFixed(0)} bad${S.bad.length}`); } return o; }
 function menelaus() {
   const S = stage(); S.ctx.hero = null; const m = S.add('greek', 'menelaus', 0, -130); m.order({ type: 'attack' }); for (let i = 0; i < 6; i++) S.add('trojan', 'captain', i * 2 - 5, -138).order({ type: 'attack' }); let wd = 0, lo = 1; const spans = []; S.step(60 * 240, () => { lo = Math.min(lo, m.hp / m.maxHp); if (m.withdrawn) wd += DT; else if (wd) { spans.push(+wd.toFixed(1)); wd = 0; } }); return { ...S.sum(), lo, spans, wd, hp: m.hp, state: m.state, trojans: alive(S.ctx.trojans) };
 }
-window.T = { real, menelaus, battle, mob, duel, follow, sleepers, archery, boss, lost, mixed, stage };
+window.T = { trial, night, senses, siege, war, even, menelaus, battle, mob, duel, follow, sleepers, archery, boss, lost, mixed, stage };
 window.__ready = true;
