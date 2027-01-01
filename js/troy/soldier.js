@@ -221,7 +221,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     let s = d;
     if (!nav.clear(position.x, position.z, e.position.x, e.position.z)) { s = nav.distance(position.x, position.z, e.position.x, e.position.z); if (s === Infinity || (order.type !== 'attack' && s > 38)) return Infinity; }
     const n = crowd(e, isHero), most = isHero ? (archer ? maxBows : maxMelee + (inWar ? 0 : 1)) : CROWD;
-    return s + n * (isHero ? 1.2 : 3) + (n >= most ? (isHero ? 14 : 40) : 0) - (e === g.target ? 3 : 0) - (isHero ? (inWar ? 0 : 5) + clamp(provoked, 0, 6) : 0) + (e.downed && !isHero ? -1.5 : 0);
+    return s + n * (isHero ? 1.2 : 3) + (n >= most ? (isHero ? 14 : 40) : 0) - (e === g.target ? 3 : 0) - (isHero ? (!inWar ? 5 : hero.weapon === 'bow' ? 9 : 0) + clamp(provoked, 0, 6) : 0) + (e.downed && !isHero ? -1.5 : 0);
   }
   function look() {
     if (greek || !hero || !hero.alive) { sees = false; return; }
@@ -391,7 +391,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     pose.elapsed += dt; sinceHit += dt; flinchCd -= dt; cd -= dt; provoked -= dt; forgetT -= dt; unseenT += dt;
     wantX = wantZ = 0; faceYaw = g.yaw; turnRate = 7;
     heroD = hero ? Math.hypot(hero.position.x - position.x, hero.position.z - position.z) : 0;
-    const siege = ctx.alarm && !ctx.war; inWar = !!ctx.war; maxMelee = siege ? 5 : inWar ? 3 : 4; maxBows = siege ? 3 : inWar ? 1 : 2; beat = siege ? 0.28 : 0.34;
+    const siege = ctx.alarm && !ctx.war; inWar = !!ctx.war; maxMelee = siege ? 5 : inWar ? 3 : 4; maxBows = siege ? 3 : inWar ? (ctx.hero?.weapon === 'bow' ? 2 : 1) : 2; beat = siege ? 0.28 : 0.34;
     const was = watching; watching = !greek && ctx.alarm === false && !raised;
     if (watching && !was) { alert = false; g.target = null; g.engaged = false; if (g.mind === 'alert') g.mind = g.asleep ? 'asleep' : 'calm'; }
     else if (was && !watching && raiseT < 0) raiseT = 0;
