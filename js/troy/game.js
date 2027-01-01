@@ -1,29 +1,38 @@
 // The story of the night Troy fell: stages, objectives, who appears where. Owns the lists of soldiers.
 import * as THREE from 'three';
-import { HERO, SOLDIERS } from '../core/config.js';
+import { SOLDIERS } from '../core/config.js';
 import { damp } from '../core/physics.js';
 import { addProgress } from '../progress.js';
-import { GATE, PLACES, heightAt } from './layout.js';
+import { GATE, PATROLS, PLACES, SENTRIES, heightAt, lightAt } from './layout.js';
 import { createSoldier } from './soldier.js';
 
-const MAX_TROJANS = 15, MAX_GREEKS = 9;
-const STAGES = ['horse', 'agora', 'gate', 'streets', 'market', 'court', 'free'];
+const MAX_TROJANS = 28, MAX_GREEKS = 36;
+const WINCH_TIME = 6, WAVE_EVERY = 4, WAVE_MAX = 24;
+const STAGES = ['horse', 'sneak', 'gate', 'streets', 'market', 'court', 'free'];
 const START = { // where the player stands when a stage is entered directly (after a death or from the sandbox)
-  agora: { x: 0, z: 11.5, yaw: 0 }, gate: { x: 0, z: 17, yaw: 0 }, streets: { x: 0, z: 14, yaw: Math.PI },
+  sneak: { x: 0, z: 9, yaw: 0 }, gate: { x: 20, z: 57.5, yaw: -Math.PI / 2 }, streets: { x: 0, z: 30, yaw: Math.PI },
   market: { x: 0, z: -54, yaw: Math.PI }, court: { x: 0, z: -94, yaw: Math.PI }, free: { x: 0, z: -64, yaw: Math.PI },
 };
-const FIRE = { horse: 0, agora: 0, gate: 0, streets: 1, market: 2, court: 2, free: 2 };
+const FIRE = { horse: 0, sneak: 0, gate: 0, streets: 1, market: 2, court: 2, free: 2 };
 const HORSE_MEN = ['menelaus', 'swordsman', 'spearman', 'spearman', 'swordsman', 'archer'];
 
-export function createTroyGame({ scene, world, city, atmosphere, horse, nav, combat, missiles, villagers, intro, events, input, hero, hud }) {
-  const trojans = [], greeks = [], marker = new THREE.Vector3(), ctx = { hero, trojans, greeks, frozen: false };
-  let seed = 1, stage = 'horse', time = 0, groups = [], gateOpen = 0, gateWant = 0, winch = 0, alarm = false, helpT = 0, boss = null, won = false, villagerT = 0, total = 0;
+const ROLES = ['spearman', 'swordsman', 'spearman', 'archer', 'swordsman'];
+const SPOTS = [[0, 76], [0, 50], [0, 30], [-14, 8], [14, 8], [0, -24], [-33, -8], [33, -8], [-33, -30], [33, -30], [0, -40], [-33, 20], [28, 20], [-33, 48], [28, 48], [-20, 59], [18, 57], [-20, 36], [16, 45], [-33, -80], [33, -80], [0, -96]];
+
+export function createTroyGame({ army = null, scene, world, city, atmosphere, horse, nav, combat, missiles, villagers, intro, events, input, hero, hud }) {
+  const trojans = [], greeks = [], marker = new THREE.Vector3(), ctx = { hero, trojans, greeks, frozen: false, alarm: false, war: false }, queue = [];
+  let clock = 0, seed = 1, stage = 'horse', time = 0, groups = [], gateOpen = 0, gateWant = 0, winch = 0, waveT = 0, floodT = 0, turning = false, quarry = null, helpT = 0, boss = null, won = false, total = 0;
 
   const game = {
     levelId: 'troy', wave: 0, mode: 'title', slowmo: false, spear: null, trojans, greeks,
     get stage() { return stage; },
+    get alarm() { return ctx.alarm; }, get war() { return ctx.war; },
+    get stealth() { return !ctx.alarm && (stage === 'sneak' || stage === 'gate'); },
+    /** How easily he is seen right now, 0..1. */
+    get exposure() { return Math.min(1, lightAt(hero.position.x, hero.position.z) * (hero.sneaking ? 0.6 : 1) + (hero.sneaking ? 0 : 0.15) + Math.min(0.25, hero.noise / 48)); },
+    get takedownTarget() { return quarry; },
     begin() { enter('horse', true); },
-    restart() { enter(stage === 'horse' ? 'agora' : stage, true); },
+    restart() { enter(stage === 'horse' || stage === 'gate' ? 'sneak' : stage, true); },
     update,
     sandbox: {
       aiFrozen: false,
@@ -31,7 +40,7 @@ export function createTroyGame({ scene, world, city, atmosphere, horse, nav, com
       spawnGreek() { const p = around(4, 8); return addGreek(['spearman', 'swordsman', 'archer'][seed % 3], p.x, p.z, true); },
       spawnVillagers() { villagers.spawn(5, { near: hero.position, r: 20 }); },
       clearEnemies() { for (const s of trojans) s.dispose(); trojans.length = 0; missiles.clear(); },
-      heal() { hero.heal(hero.maxHp); hero.wine = HERO.wine; hero.arrows = hero.maxArrows; },
+      heal() { hero.heal(hero.maxHp); hero.wine = hero.maxWine; hero.arrows = hero.maxArrows; },
       toggleGod() { hero.god = !hero.god; return hero.god; },
       toggleArrows() { hero.infiniteArrows = !hero.infiniteArrows; return hero.infiniteArrows; },
       toggleSlowmo() { game.slowmo = !game.slowmo; return game.slowmo; },
@@ -39,7 +48,7 @@ export function createTroyGame({ scene, world, city, atmosphere, horse, nav, com
       gotoStage(name) { if (STAGES.includes(name)) enter(name, true); },
     },
   };
-  addProgress(game, hero, events);
+  addProgress(game, hero, events, { heal: 0.3, damage: 0.06 });
 
   // ---- people
   function add(list, faction, role, x, z, opts) {
@@ -52,7 +61,7 @@ export function createTroyGame({ scene, world, city, atmosphere, horse, nav, com
   }
   function addGreek(role, x, z, tell = false, yaw = 0, name = undefined) {
     if (greeks.filter(s => s.alive).length >= MAX_GREEKS) { if (tell) events.emit('ui:toast', { text: `There is room for ${MAX_GREEKS} Greeks beside you.` }); return null; }
-    const s = add(greeks, 'greek', role, x, z, { yaw, name }); s.order({ type: 'follow' }); return s;
+    const s = add(greeks, 'greek', role, x, z, { yaw, name }); s.order({ type: !ctx.war || name || seed % 3 === 0 ? 'follow' : 'attack' }); return s;
   }
   const open = (x, z) => world.isWalkable(x, z) && world.isWalkable(x + 0.6, z) && world.isWalkable(x - 0.6, z) && world.isWalkable(x, z + 0.6) && world.isWalkable(x, z - 0.6)
     && !world.colliders.some(c => c.top > heightAt(x, z) + 0.5 && Math.abs(c.x - x) < (c.r ?? Math.max(c.hx, c.hz)) + 0.6 && Math.abs(c.z - z) < (c.r ?? Math.max(c.hx, c.hz)) + 0.6 && (c.r || c.hx < 5 && c.hz < 5));
@@ -61,6 +70,20 @@ export function createTroyGame({ scene, world, city, atmosphere, horse, nav, com
     for (let i = 0; i < 40; i++) { const a = hero.yaw + (Math.random() - 0.5) * (i < 20 ? 1.4 : 6.3), d = r0 + Math.random() * (r1 - r0), x = hero.position.x + Math.sin(a) * d, z = hero.position.z + Math.cos(a) * d; if (open(x, z)) return { x, z }; }
     return { x: hero.position.x, z: hero.position.z };
   }
+  /** A place to enter the fight from: near the player, but not before his eyes. */
+  function unseenSpot(min, max, ok = () => true) {
+    const c = [];
+    for (const [x, z] of SPOTS) {
+      if (!world.isWalkable(x, z) || !ok(x, z)) continue;
+      const dx = x - hero.position.x, dz = z - hero.position.z, d = Math.hypot(dx, dz);
+      if (d < min || d > max || (d < 45 && (dx * Math.sin(hero.cameraYaw) + dz * Math.cos(hero.cameraYaw)) / d > 0.45)) continue;
+      c.push({ x, z, d });
+    }
+    c.sort((a, b) => a.d - b.d); return c.length ? c[Math.random() * Math.min(3, c.length) | 0] : null;
+  }
+  /** Men enter two per frame, so that a crowd does not make the picture stop. */
+  function runQueue() { for (let i = 0; i < 2 && queue.length; i++) queue.shift()(); }
+
   /** A group appears when `when` says so; its men hold their ground until they see someone, unless `charge`. */
   function group(roles, x, z, r, { when = null, charge = false, asleep = false, yaw = 0, must = true } = {}) { groups.push({ roles, x, z, r, when, charge, asleep, yaw, must, men: null }); if (must) total += roles.length; }
   function runGroups() {
@@ -75,57 +98,60 @@ export function createTroyGame({ scene, world, city, atmosphere, horse, nav, com
 
   function clear() {
     for (const l of [trojans, greeks]) { for (const s of l) s.dispose(); l.length = 0; }
-    villagers.clear(); missiles.clear(); combat.clear(); groups = []; boss = null;
+    villagers.clear(); missiles.clear(); combat.clear(); groups = []; queue.length = 0; boss = null; quarry = null;
   }
 
   // ---- stages
   function enter(name, fresh = false) {
-    if (fresh && intro.active) intro.skip();   // first: this runs the end of the crawl, which enters the agora
-    const before = stage; stage = name; time = 0; groups = []; total = 0; winch = 0; helpT = 6; villagerT = 0;
+    if (fresh && intro.active) intro.skip();   // first: this runs the end of the crawl, which enters the sneaking stage
+    const before = stage; stage = name; time = 0; groups = []; total = 0; winch = 0; helpT = 6; floodT = 2;
     hud.showPrompt?.(null);
     if (fresh) {
-      clear(); alarm = name !== 'horse' && name !== 'agora'; won = name === 'free' && won;
+      clear(); ctx.alarm = ctx.war = STAGES.indexOf(name) >= 3; waveT = 0; won = name === 'free' && won;
       gateWant = gateOpen = STAGES.indexOf(name) >= 3 ? 1 : 0; if (gateWant) world.openGate(); else world.closeGate(); nav.refresh?.(); city.setGate(gateOpen);
       if (name === 'horse') {
         atmosphere.setStage(0, true); setObjective(null); hud.setMode?.('intro');
-        intro.start(() => { for (const [i, m] of (intro.men || []).entries()) if (i < HORSE_MEN.length) addGreek(m.role || HORSE_MEN[i], m.x, m.z, false, m.yaw, m.name); if (!greeks.length) menAtHorse(); enter('agora'); });
+        intro.start(() => { for (const [i, m] of (intro.men || []).entries()) if (i < HORSE_MEN.length) addGreek(m.role || HORSE_MEN[i], m.x, m.z, false, m.yaw, m.name); if (!greeks.length) menAtHorse(); enter('sneak'); });
         return;
       }
       const s = START[name]; hero.respawn(s); horse.setInteriorVisible(false); horse.setExteriorVisible(true); horse.setHatch(1); atmosphere.setInside(false, true); hud.setMode?.('play');
-      HORSE_MEN.forEach((role, i) => { const p = near(s.x + (name === 'agora' ? 0 : 0), s.z + (s.yaw ? 3 : -3), 3.5); addGreek(role, p.x, p.z, false, s.yaw); });
-      if (gateWant) for (const role of ['spearman', 'swordsman']) { const p = near(s.x, s.z + 5, 4); addGreek(role, p.x, p.z, false, s.yaw); }
+      if (!gateWant) menAtHorse(); else HORSE_MEN.forEach(role => { const p = near(s.x, s.z + 3, 3.5); addGreek(role, p.x, p.z, false, s.yaw); });
+      if (gateWant) for (let i = 0; i < 14; i++) queue.push(() => { const p = near(s.x, s.z + 10, 6); addGreek(ROLES[i % 5], p.x, p.z, false, s.yaw); });
     } else hud.setMode?.('play');
     atmosphere.setStage(FIRE[name], fresh); events.emit('troy:stage', { stage: FIRE[name], name });
     const Z = () => hero.position.z;
 
-    if (name === 'agora') {
-      group(['spearman', 'swordsman'], -11, 14.6, 1.6, { asleep: true }); group(['spearman'], -14.5, 10.5, 1, { asleep: true }); group(['swordsman'], 12, -5.5, 1, { asleep: true });
-      group(['spearman', 'spearman', 'swordsman', 'swordsman'], 0, -34, 3, { when: () => alarm && time > 3, charge: true });
-      group(['swordsman', 'archer', 'spearman'], 32, -12, 2, { when: () => alarm && time > 9 && standing() < 4, charge: true });
-      group(['captain', 'swordsman', 'archer'], -33, -8, 2, { when: () => alarm && time > 16 && standing() < 3, charge: true });
-    } else if (name === 'gate') {
-      group(['spearman', 'swordsman', 'spearman', 'swordsman'], 0, 42, 4, { yaw: Math.PI });
-      group(['captain', 'spearman', 'archer', 'archer', 'swordsman', 'spearman'], 0, 58, 5, { yaw: Math.PI });
-      group(['swordsman', 'swordsman', 'spearman', 'archer'], 0, -26, 3, { when: () => Z() > 44 && standing() < 5, charge: true }); // from behind, up the street
-    } else if (name === 'streets') {
-      group(['spearman', 'spearman', 'archer', 'swordsman', 'spearman'], 0, -33, 3.5);
-      group(['swordsman', 'swordsman', 'spearman'], -28, -40, 2, { when: () => Z() < -26, charge: true });
-      group(['spearman', 'archer', 'swordsman'], 28, -40, 2, { when: () => Z() < -28 && standing() < 9, charge: true });
-      group(['captain', 'spearman', 'archer', 'swordsman', 'spearman'], 0, -53, 3);
-      if (!fresh) villagers.spawn(5, { near: { x: 0, z: -10 }, r: 16 });
+    if (name === 'sneak' || name === 'gate') {
+      if (fresh || name === 'sneak') {
+        for (const g of greeks) g.order({ type: 'hide', x: g.position.x, z: g.position.z });
+        for (const q of SENTRIES) addTrojan(q.role, q.x, q.z, { yaw: q.yaw, asleep: q.asleep, order: q.asleep ? null : { type: 'sentry', x: q.x, z: q.z, yaw: q.yaw } });
+        for (const q of PATROLS) addTrojan(q.role, q.points[0][0], q.points[0][1], { order: { type: 'patrol', points: q.points, loop: q.loop, wait: q.wait } })?.model?.setTorch?.(true);
+        villagers.setCalm?.(true); army?.gather(true);
+      }
+      if (name === 'sneak') hud.subtitle?.({ who: 'Menelaus', text: 'We would only wake them. Go alone, Odysseus, and open the gate. We will wait here in the dark.', time: 6 });
+    } else {
+      villagers.setCalm?.(false); villagers.setDensity?.(name === 'court' ? 0.35 : name === 'free' ? 0.6 : 1);
+      if (fresh) { army?.charge(); army?.setAmount(name === 'streets' ? 1 : 0.4); }
+    }
+    if (name === 'streets') {
+      group(['spearman', 'swordsman', 'spearman', 'archer', 'swordsman', 'captain', 'spearman', 'archer'], 0, -2, 8, { charge: true });
+      group(['spearman', 'spearman', 'archer', 'swordsman', 'spearman', 'captain', 'swordsman', 'archer'], 0, -33, 4, { when: () => Z() < 18 });
+      group(['swordsman', 'swordsman', 'spearman', 'spearman'], -28, -40, 2, { when: () => Z() < -24, charge: true });
+      group(['spearman', 'archer', 'swordsman', 'swordsman'], 28, -40, 2, { when: () => Z() < -26, charge: true });
+      group(['captain', 'spearman', 'archer', 'swordsman', 'spearman', 'spearman'], 0, -53, 3, { when: () => Z() < -18 });
     } else if (name === 'market') {
-      group(['spearman', 'swordsman', 'archer', 'spearman', 'swordsman', 'archer'], 0, -82, 8);
-      group(['captain', 'swordsman', 'swordsman', 'spearman', 'spearman'], -31, -78, 2.5, { when: () => time > 6 && standing() < 4, charge: true });
-      group(['captain', 'spearman', 'archer', 'spearman', 'swordsman'], 33, -78, 2.5, { when: () => time > 18 && standing() < 4, charge: true });
-      villagers.spawn(7, { near: PLACES.market, r: 18 });
+      group(['spearman', 'swordsman', 'archer', 'spearman', 'swordsman', 'archer', 'captain', 'spearman', 'swordsman', 'spearman', 'swordsman', 'archer'], 0, -82, 9);
+      group(['captain', 'swordsman', 'swordsman', 'spearman', 'spearman', 'archer', 'spearman', 'swordsman'], -31, -78, 2.5, { when: () => time > 10 && standing() < 9, charge: true });
+      group(['captain', 'spearman', 'archer', 'spearman', 'swordsman', 'swordsman', 'spearman', 'archer'], 33, -78, 2.5, { when: () => time > 25 && standing() < 9, charge: true });
     } else if (name === 'court') {
-      group(['spearman', 'spearman', 'archer', 'swordsman'], 0, -118, 5, { when: () => Z() < -88 || fresh });
+      if (!greeks.some(g => g.alive && g.role === 'menelaus')) { const p = near(hero.position.x, hero.position.z + 5, 3); addGreek('menelaus', p.x, p.z, false, Math.PI, 'Menelaus'); }
+      group(['spearman', 'spearman', 'archer', 'swordsman', 'captain', 'swordsman', 'spearman', 'archer'], 0, -118, 6, { when: () => Z() < -84 || fresh });
       const p = { x: 0, z: -138 }; boss = addTrojan('deiphobus', p.x, p.z, { order: { type: 'hold', x: p.x, z: p.z, r: 16 } });
     }
     runGroups();
     if (fresh && before !== name && name !== 'free') hero.lockTarget = null;
   }
-  function menAtHorse() { for (const role of HORSE_MEN) { const p = near(0, 12, 4); addGreek(role, p.x, p.z); } }
+  function menAtHorse() { for (const role of HORSE_MEN) { const p = near(0, 4, 3); addGreek(role, p.x, p.z); } }
 
   let shown = '';
   function setObjective(title, detail = '', at = null, progress = null) {
@@ -133,61 +159,75 @@ export function createTroyGame({ scene, world, city, atmosphere, horse, nav, com
     if (key !== shown) { shown = key; hud.setObjective?.(title ? { title, detail, progress } : null); }
     if (at) { marker.set(at.x, heightAt(at.x, at.z) + 2.4, at.z); hud.setMarker?.(marker); } else hud.setMarker?.(null);
   }
+  const rest = jars => { hero.wine = Math.min(hero.maxWine, hero.wine + jars); hero.arrows = Math.min(hero.maxArrows, hero.arrows + 15); };
   const men = n => `${n} ${n === 1 ? 'man' : 'men'} left`;
 
   function direct(dt) {
     const p = hero.position, n = left(), done = total ? 1 - n / total : null;
-    if (stage === 'agora') {
-      if (!alarm && (time > 40 || trojans.some(s => s.hp < s.maxHp && time > 2) || trojans.some(s => !s.alive))) { alarm = true; events.emit('troy:alarm', {}); time = 0; }
-      setObjective(alarm ? 'Hold the square' : 'Kill the sleeping guards', alarm ? `The city is waking. ${men(n)}.` : 'Some are by the fire, one is by the altar. Go quietly.', alarm ? null : trojans.find(s => s.alive)?.position, alarm ? done : null);
-      if (alarm && n === 0) enter('gate');
-    } else if (stage === 'gate') {
-      const w = GATE.winch, d = Math.hypot(p.x - w.x, p.z - w.z), foes = trojans.filter(s => s.alive && s.position.z > 46).length;
-      if (n > 2) setObjective('Fight your way to the Scaean Gate', `This is the great south gate of Troy. ${men(n)}.`, PLACES.gate, done);
-      else setObjective('Open the Scaean Gate', 'Turn the winch beside the gate. The Greek army is waiting outside.', w);
-      if (d < 3 && hero.alive) {
-        const turning = input.held('interact') && !hero.action; if (turning) winch += dt / 3; else winch = Math.max(0, winch - dt / 4);
-        hud.showPrompt?.({ key: 'E', text: foes > 2 ? 'Hold to turn the winch (the guards will try to stop you)' : 'Hold to turn the winch', progress: winch });
-        if (winch >= 1) openGate();
-      } else { winch = Math.max(0, winch - dt); hud.showPrompt?.(null); }
+    if (stage === 'sneak' || stage === 'gate') {
+      const w = GATE.winch, d = Math.hypot(p.x - w.x, p.z - w.z); turning = false;
+      if (stage === 'sneak' && d < 15 && !ctx.alarm) { stage = 'gate'; events.emit('troy:stage', { stage: 0, name: 'gate' }); }
+      if (ctx.alarm) setObjective('The city is awake. Open the gate!', 'They will not stop coming. Only the army outside can save you.', w);
+      else if (stage === 'gate') setObjective('Open the Scaean Gate', 'Deal with the guards first. The winch beside the gate is slow and loud.', w);
+      else setObjective('Sneak to the Scaean Gate', 'It is the great south gate of Troy. Press C to crouch, keep to the dark back alleys, and stay away from torches.', PLACES.gate);
+      if (d < 3 && hero.alive && !quarry) {
+        turning = input.held('interact') && !hero.action; winch = Math.max(0, winch + (turning ? dt / WINCH_TIME : -dt / 6));
+        hud.showPrompt?.({ key: 'E', text: 'Hold to turn the winch', progress: winch });
+        if (turning) hero.noise = Math.max(hero.noise, 7);
+        if (winch >= 1) return openGate();
+      } else { winch = Math.max(0, winch - dt / 2); hud.showPrompt?.(quarry ? { key: 'E', text: quarry.mind === 'asleep' ? 'Kill him in his sleep' : 'Take him down silently' } : null); }
+      if (ctx.alarm && (waveT -= dt) <= 0) wave();
     } else if (stage === 'streets') {
       setObjective('Fight your way up the main street', `The market is at the far end. ${men(n)}.`, p.z < -40 && n ? trojans.find(s => s.alive)?.position : p.z > -20 ? { x: 0, z: -30 } : PLACES.market, done);
-      if (n < 5 && p.z < -56 || n === 0) enter('market');
+      if (n < 5 && p.z < -56 || n === 0) { rest(1); enter('market'); }
     } else if (stage === 'market') {
       setObjective('Take the market', `${men(n)}.`, n < 4 ? trojans.find(s => s.alive)?.position : PLACES.market, done);
-      if (n === 0) { hero.wine = Math.min(HERO.wine, hero.wine + 2); hero.arrows = Math.min(hero.maxArrows, hero.arrows + 20); enter('court'); }
+      if (n === 0) { rest(2); enter('court'); }
     } else if (stage === 'court') {
       const met = boss && (boss.hp < boss.maxHp || p.z < -108);
       setObjective(met ? 'Defeat Deiphobus' : 'Go up to the house of Deiphobus', met ? 'He is a prince of Troy, a brother of Hector and Paris. Menelaus is with you.' : 'He is a prince of Troy, and he now leads its defence.', met ? null : { x: 0, z: -114 });
       if (boss && !boss.alive && !won) win();
     } else if (stage === 'free') setObjective('Troy has fallen', 'Walk the city, or press Tab to add more people to the fight.');
   }
+  function wave() { // the whole city comes: without end, from every side
+    waveT = WAVE_EVERY; const n = Math.min(4, WAVE_MAX - standing());
+    for (let i = 0; i < n; i++) queue.push(() => { const q = unseenSpot(15, 60, (x, z) => z < 70); if (!q) return; const p = near(q.x, q.z, 2); addTrojan(ROLES[seed % 5], p.x, p.z, { order: { type: 'attack' } }); });
+  }
+  function raiseAlarm() {
+    if (ctx.alarm || stage === 'horse') return;
+    ctx.alarm = true; waveT = 1.5; hero.setSneak(false); villagers.setCalm?.(false); villagers.setDensity?.(0.5);
+    for (const s of trojans) if (s.alive) s.order({ type: 'attack' });
+    for (const g of greeks) if (g.alive) g.order({ type: 'hold', x: g.position.x, z: g.position.z, r: 14 });
+  }
   function openGate() {
     hud.showPrompt?.(null); world.openGate(); nav.refresh?.(); gateWant = 1; events.emit('troy:gate', {}); atmosphere.flash?.();
     hud.subtitle?.({ who: 'Menelaus', text: 'The gate is open. Here comes the army! Now, up through the city, to the house of Deiphobus.', time: 6 });
-    for (const [i, role] of ['spearman', 'swordsman', 'spearman', 'archer', 'swordsman', 'spearman'].entries()) addGreek(role, (i % 3 - 1) * 2.2, 80 + (i / 3 | 0) * 3, false, Math.PI);
+    ctx.alarm = ctx.war = true; events.emit('troy:army', {}); army?.setAmount(1); army?.charge(); queue.length = 0;
+    for (const g of greeks) if (g.alive) g.order({ type: 'follow' });
+    for (const s of trojans) if (s.alive) s.order({ type: 'attack' });
+    for (let i = 0; i < 24; i++) queue.push(() => addGreek(ROLES[i % 5], (i % 4 - 1.5) * 1.7, 75 + (i / 4 | 0) * 2.4, false, Math.PI));
     enter('streets');
   }
   let winT = -1;
-  function win() { won = true; winT = 3.5; villagers.spawn(3, { near: PLACES.market, r: 14 }); for (const s of trojans) if (s.alive && s !== boss) s.takeHit?.({ damage: 9999, poise: 0, part: 'torso', point: s.position.clone(), dir: new THREE.Vector3(0, 0, 1), weapon: 'ai', attack: 'yield', by: null }); }
+  function win() { won = true; winT = 3.5; for (const s of trojans) if (s.alive && s !== boss) s.takeHit?.({ damage: 9999, poise: 0, part: 'torso', point: s.position.clone(), dir: new THREE.Vector3(0, 0, 1), weapon: 'ai', attack: 'yield', by: null }); }
 
   function helpArrives(dt) { // the army keeps coming through the open gate
-    if (!gateWant || stage === 'horse' || (helpT -= dt) > 0) return; helpT = 9;
-    if (greeks.filter(s => s.alive).length >= 7) return;
-    let best = null, bd = 1e9; // behind the player, out of sight
-    for (const q of [{ x: 0, z: 76 }, { x: 0, z: 30 }, { x: 0, z: -8 }, { x: -33, z: -30 }, { x: 33, z: -30 }, { x: -33, z: -80 }, { x: 33, z: -80 }]) {
-      const dx = q.x - hero.position.x, dz = q.z - hero.position.z, d = Math.hypot(dx, dz); if (d < 24 || d > bd) continue;
-      if (d < 45 && (dx * Math.sin(hero.cameraYaw) + dz * Math.cos(hero.cameraYaw)) / d > 0.3) continue; bd = d; best = q;
-    }
-    if (best) for (const role of ['spearman', 'swordsman']) { const p = near(best.x, best.z, 2); addGreek(role, p.x, p.z); }
+    if (!ctx.war || (helpT -= dt) > 0) return; helpT = 5;
+    if (greeks.filter(s => s.alive).length + queue.length >= (stage === 'court' ? 12 : 22)) return;
+    const q = unseenSpot(20, 400, (x, z) => z > hero.position.z - 12);
+    if (q) for (let i = 0; i < 4; i++) queue.push(() => { const p = near(q.x, q.z, 2.5); addGreek(ROLES[seed % 5], p.x, p.z); });
+  }
+  function crowd(dt) { // families run out of their houses in front of the player
+    if (!ctx.war || stage === 'court' || (floodT -= dt) > 0) return; floodT = 14;
+    const a = stage === 'free' ? hero.yaw : Math.PI; villagers.flood?.({ ahead: { x: hero.position.x + Math.sin(a) * 24, z: hero.position.z + Math.cos(a) * 24 }, r: 14, n: 12 });
   }
 
   function update(dt) {
     time += dt; ctx.frozen = game.sandbox.aiFrozen;
     if (gateOpen !== gateWant) { gateOpen = Math.abs(gateWant - gateOpen) < 0.003 ? gateWant : damp(gateOpen, gateWant, 1.3, dt); city.setGate(gateOpen); }
     if (stage !== 'horse') {
-      if (hero.alive) { runGroups(); direct(dt); helpArrives(dt); }
-      if (['streets', 'market', 'free'].includes(stage) && (villagerT += dt) > 16 && villagers.list.length < 5) { villagerT = 0; villagers.spawn(3, { near: { x: hero.position.x, z: hero.position.z - (stage === 'free' ? 0 : 10) }, r: 20 }); }
+      runQueue(); quarry = ctx.war ? null : hero.takedownTarget();
+      if (hero.alive) { runGroups(); direct(dt); helpArrives(dt); crowd(dt); }
       if (winT > 0 && (winT -= dt) <= 0) {
         hud.showVictory?.({ title: 'Troy has fallen', text: 'After ten years the war is over. Menelaus goes to find his wife, Helen. Odysseus can turn his ships toward Ithaca, his home. The way back will be longer than he thinks.',
           stats: [['Trojans you defeated', game.kills], ['Level', game.level]], onContinue: () => { enter('free'); events.emit('game:resume', {}); }, onLeave: () => location.reload() });
@@ -197,11 +237,13 @@ export function createTroyGame({ scene, world, city, atmosphere, horse, nav, com
     for (const s of trojans) s.update(dt, ctx);
     for (const s of greeks) s.update(dt, ctx);
     for (const l of [trojans, greeks]) for (let i = l.length - 1; i >= 0; i--) if (l[i].removed) { l[i].dispose(); l.splice(i, 1); }
+    army?.update(dt, clock += dt, hero.position);
     missiles.update(dt, ctx); villagers.update(dt, ctx);
     game.spear = combat.spear && combat.spear.state === 'stuck' ? combat.spear : null;
   }
 
-  events.on('giant:died', ({ giant, byHero }) => { if (byHero === false) return; game.kills++; game.gainKleos(SOLDIERS[giant.role]?.kleos ?? 8); });
+  events.on('giant:died', ({ giant, byHero }) => { if (byHero === false || won) return; game.kills++; game.gainKleos(SOLDIERS[giant.role]?.kleos ?? 8); });
   events.on('troy:reinforce', ({ x, z, n }) => { for (let i = 0; i < n; i++) { const p = near(x + (i % 2 ? 12 : -12), z, 3); addTrojan(i % 2 ? 'spearman' : 'swordsman', p.x, p.z, { order: { type: 'attack' } }); } });
+  events.on('troy:alarm', raiseAlarm);
   return game;
 }

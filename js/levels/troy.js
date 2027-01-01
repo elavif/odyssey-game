@@ -18,7 +18,7 @@ export function createLevel({ scene, renderer, camera, events, input, model, hud
   const horse = createHorse({ scene });
   const nav = createTroyNav(world);
   const combat = createCombat({ scene, world, camera, events });
-  const hero = createHero({ scene, camera, world, input, combat, events, model });
+  const hero = createHero({ scene, camera, world, input, combat, events, model, stealth: true, maxTargets: 2, wine: 3 });
   prewarmSoldierModels(); prewarmVillagerModels();
   const missiles = createMissiles({ scene, world, events });
   const villagers = createVillagers({ scene, world, events, nav, city });
@@ -30,7 +30,7 @@ export function createLevel({ scene, renderer, camera, events, input, model, hud
     id: 'troy', world, hero, combat, game, enemies: game.trojans, greeks: game.greeks, intro, city, atmosphere, horse, villagers, nav, missiles,
     get heroFree() { return !intro.active; },
     begin: () => game.begin(), restart: () => game.restart(),
-    get deathText() { return 'Troy still stands, and your men are fighting without you.'; },
+    get deathText() { return game.war ? 'Troy still stands, and your men are fighting without you.' : 'The gate is still shut, and the army is still waiting outside.'; },
     update(dt) {
       if (intro.active) intro.update(dt); else hero.update(dt);
       game.update(dt); combat.update(dt);
