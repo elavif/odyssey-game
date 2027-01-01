@@ -5,8 +5,8 @@ import { createSoldierModel, patchSoldierMaterial } from './soldierModel.js';
 import { B, soldierGeometry } from './soldierModel-geo.js';
 
 /** first pose of each clip; RUN.stride: metres per cycle; glow: torch flames; dark: how much of the cloth's colour shows */
-export const RUN = { frames: 12, stride: 3, speed: 5.7, glow: { value: 1 }, dark: { value: 1 } }, CLIP = { run: 0, rally: 12, idle: 24, cheer: 26 };
-const POSES = 28, WIDTH = 2048, CAP = 420;
+export const RUN = { frames: 12, stride: 3, speed: 5.7, glow: { value: 1 }, dark: { value: 1 } }, CLIP = { run: 0, rally: 12, idle: 24, cheer: 26, guard: 28, strike: 29, die: 37 }, STRIKE = 8, FALL = 7;
+const POSES = 44, WIDTH = 2048, CAP = 420;
 const LOOKS = [['spearman', 1, 0, 4], ['spearman', 0, 0, 3], ['spearman', 3, 0, 3], ['swordsman', 2, 0, 2], ['swordsman', 1, 1, 1], ['archer', 0, 0, 1]]; // role, variant, torch, share
 let cache = null;
 
@@ -40,6 +40,9 @@ function bakeLook([role, v, torch, share]) {
   run(CLIP.run); RUN.stride = m.gait.stride; s.rally = 1; run(CLIP.rally);
   s.speed = s.moveZ = 0; s.alert = .15; s.rally = 0; for (let k = 0; k < 2; k++) { s.lookX = k ? .45 : -.35; for (let i = 0; i < 40; i++) m.animate(s, .05); grab(CLIP.idle + k); }
   s.lookX = 0; s.alert = .5; for (let k = 0; k < 2; k++) { s.rally = k ? 1 : .72; for (let i = 0; i < 40; i++) m.animate(s, .05); grab(CLIP.cheer + k); }
+  s.rally = 0; s.alert = 1; s.guard = .6; for (let i = 0; i < 40; i++) m.animate(s, .05); grab(CLIP.guard);
+  const act = (name, time, first, n) => { s.action = name; for (let k = 0, t = 0; k < n; k++) { const to = k / (n - 1); while (t < to) { t = Math.min(to, t + .02 / time); s.t = t; s.elapsed += .02; m.animate(s, .02); } s.t = t; m.animate(s, .001); grab(first + k); } s.action = null; s.t = 0; };
+  act(role === 'spearman' ? 'thrust' : 'slash', 1.1, CLIP.strike, STRIKE); for (let i = 0; i < 20; i++) m.animate(s, .05); act('die', 1.5, CLIP.die, FALL);
   m.dispose();
   return { role, share, torch: !!torch, lods: lods.map((l, li) => {
     const tex = new THREE.DataTexture(l.data, WIDTH, l.data.length / 4 / WIDTH, THREE.RGBAFormat, THREE.HalfFloatType); tex.needsUpdate = true;

@@ -1,16 +1,18 @@
-// The townspeople of Troy. Unarmed, in nobody's target list and never hurt: they notice the danger, cry out and run for
+// The townspeople of Troy. Unarmed; blows and arrows kill them. They notice the danger, cry out and run for
 // a safe house door. createVillagers({scene, world, events, nav, city}) ->
 //   { list, spawn(n, {near, r}), flood({ahead:{x,z}, r, n}), setDensity(0..1), setCalm(bool), update(dt, ctx), clear() }
 // flood: people pour out of doors and round corners ahead of the player. setDensity: keeps that going around him by itself.
 // setCalm(true): the few who are still up before the alarm (they cry out if they see him); 'troy:alarm' ends it.
 // clear() also sets density 0 and calm false. ctx = {hero, trojans, greeks, army?, frozen}; army is what createArmy returns, or an array (or {list}) of {position} or {x, z}.
+import * as THREE from 'three';
 import { castSegment, clamp, damp, moveOnGround, turnToward, wrapAngle } from '../core/physics.js';
 import { createVillagerCrowd, prewarmVillagerModels, VARIANTS } from './villagers-model.js';
 import { lightAt } from './layout.js';
 import { createEscape, STREET_FIRES } from './villagers-path.js';
 
 export { prewarmVillagerModels };
-export const MAX_VILLAGERS = 40;
+export const MAX_VILLAGERS = 40, MAX_BODIES = 24;
+const LIE = 30; // seconds a body lies in the street
 const SEE = 14, HEAR = 9, RADIUS = .34, IN = 1.12;             // IN: how far behind the front of the house they disappear
 const ADULTS = VARIANTS.map((v, i) => v.kind === 'elder' || v.only ? -1 : i).filter(i => i >= 0), ELDERS = VARIANTS.map((v, i) => v.kind === 'elder' && !v.only ? i : -1).filter(i => i >= 0);
 const BLOWS = new Set(['thrust', 'slash', 'heavy', 'bash', 'shoot']);
@@ -18,7 +20,7 @@ const { hypot, sin, cos, atan2, min, max, random, PI } = Math;
 const range = (a, b) => a + random() * (b - a);
 
 export function createVillagers({ scene, world, events, city }) {
-  const list = [], crowd = createVillagerCrowd({ scene, max: MAX_VILLAGERS }), escape = createEscape(world), doors = escape.doors;
+  const list = [], crowd = createVillagerCrowd({ scene, max: MAX_VILLAGERS + MAX_BODIES }), bodies = [], escape = createEscape(world), doors = escape.doors;
   const doorState = doors.map(() => ({ v: 0, sent: 0, want: 0, users: 0, out: 0 }));
   const threats = Array.from({ length: 9 }, () => ({ x: 0, z: 0, r: 0, w: 0 })), fights = []; let nThreats = 0;
   let ids = 1, screamT = 0, clock = 0, planned = false, ctx = {}, hero = null, heroSpeed = 0, calmMode = false, density = 0, flowT = 0, busyT = 0, nMovers = 0, inSight = 0, wokeAt = -99, turnOf = 0, lastVariant = -1, still = 0;
@@ -40,7 +42,7 @@ export function createVillagers({ scene, world, events, city }) {
   function addMovers(L) { if (!L) return; for (let i = 0; i < L.length; i++) { const s = L[i], p = s.position || s; if (s.alive === false || Math.abs(p.x - hx()) > 48 || Math.abs(p.z - hz()) > 48) continue; movers[nMovers * 2] = p.x; movers[nMovers * 2 + 1] = p.z; nMovers++; } }
   function gather(dt) {
     nMovers = 0; addMovers(ctx.trojans); addMovers(ctx.greeks); addMovers(Array.isArray(ctx.army) ? ctx.army : ctx.army?.list);
-    const A = ctx.army?.debug; if (A && ctx.army.active) for (let i = 0; i < A.N; i++) if (A.st[i] === 3 && Math.abs(A.X[i] - hx()) < 48 && Math.abs(A.Z[i] - hz()) < 48) { movers[nMovers * 2] = A.X[i]; movers[nMovers * 2 + 1] = A.Z[i]; nMovers++; }   // army.js: 3 = running
+    const A = ctx.army?.debug; if (A && ctx.army.active) for (let i = 0; i < A.N; i++) if ((A.st[i] === 3 || A.st[i] === 4) && Math.abs(A.X[i] - hx()) < 48 && Math.abs(A.Z[i] - hz()) < 48) { movers[nMovers * 2] = A.X[i]; movers[nMovers * 2 + 1] = A.Z[i]; nMovers++; }   // army.js: 3 = running
     if ((busyT -= dt) < 0) { busyT = .3; escape.setBusy(movers, nMovers); }
     for (let i = fights.length - 1; i >= 0; i--) if ((fights[i].ttl -= dt) <= 0) fights.splice(i, 1);
     for (const L of [ctx.trojans, ctx.greeks]) if (L) for (const s of L) if (s.alive && BLOWS.has(s.action)) addFight(s.position.x, s.position.z);
@@ -61,9 +63,27 @@ export function createVillagers({ scene, world, events, city }) {
       mate: null, role: null, side: 1, look: 0, lookT: range(1, 3), screamT: 0, noticedAt: 0, away: 0, cornered: 0, noticeT: random() * .25, stroll: range(4, 14), fallen: false, fromX: 0, fromZ: 0, dirX: 0, dirZ: 0, home: null, delay: 0, crowd: false, through: null, route: null, leg: 0, deep: 0, seenT: 0, hidT: 0,
       s: { speed: 0, anim: 'idle', t: 0, elapsed: random() * 50, lookYaw: 0, side: 1 },
     };
+    v.hp = elder ? 22 : 38; v.hitSpheres = [{ part: 'torso', center: new THREE.Vector3(), r: .34 }, { part: 'head', center: new THREE.Vector3(), r: .17 }];
+    v.takeHit = hit => struck(v, hit);
+    v.canTakedown = h => v.alive && v.calm && v.model.visible && hypot(h.position.x - v.position.x, h.position.z - v.position.z) < 1.9 && ((v.state === 'sit' && v.deep > .5) || Math.abs(wrapAngle(atan2(h.position.x - v.position.x, h.position.z - v.position.z) - v.yaw)) > 1.75);
     v.position.set(x, world.heightAt(x, z), z); model.yaw = yaw; model.animate(v.s, 0); list.push(v); return v;
   }
   function remove(v) { v.removed = true; v.alive = false; crowd.remove(v.model); if (v.mate) { v.mate.mate = null; v.mate = null; } }
+  function struck(v, hit) {
+    const res = { dealt: 0, killed: false, staggered: false, crit: false, blocked: false }; if (!v.alive || v.removed || !v.model.visible || v.state === 'inside') return res;
+    res.dealt = min(v.hp, hit.damage || 0); v.hp -= hit.damage || 0;
+    if (v.hp > 0) { if (v.calm) startle(v, v.position.x - (hit.dir?.x || 0), v.position.z - (hit.dir?.z || 0), 0, 0); else if (!v.elder && v.state === 'flee' && random() < .5) go(v, 'stumble'); return res; }
+    res.killed = true; v.alive = false; const i = list.indexOf(v); if (i >= 0) list.splice(i, 1);
+    const m = v.mate; if (m) { v.mate = m.mate = null; m.role = v.role = null; m.plan = 0; if (m.calm) startle(m, v.position.x, v.position.z, .1, .4); }
+    const a = hit.dir ? atan2(hit.dir.x, hit.dir.z) : v.yaw, fwd = Math.abs(wrapAngle(a - v.yaw)) < PI / 2; v.yaw = a + (fwd ? 0 : PI) + range(-.35, .35); v.s.side = fwd ? 1 : -1; v.s.speed = 0; v.s.anim = 'die'; v.s.t = 0; v.t = 0; v.state = 'dead';
+    while (bodies.length >= MAX_BODIES) { const b = bodies.shift(); b.removed = true; crowd.remove(b.model); } bodies.push(v);
+    events.emit('villager:died', { villager: v, byHero: !hit.by || hit.by === hero }); return res;
+  }
+  function lie(dt) {
+    for (let i = bodies.length - 1; i >= 0; i--) { const v = bodies[i]; v.t += dt; v.model.yaw = v.yaw; if (v.t < 1.6) { v.s.t = min(1, v.t / .95); v.model.animate(v.s, dt); }
+      if (v.t > LIE) { v.position.y -= dt * .35; if (v.t > LIE + 1.2) { v.removed = true; crowd.remove(v.model); bodies.splice(i, 1); } } }
+  }
+  function aimSpheres(v) { const low = v.state === 'cower' || v.state === 'sit' || v.state === 'stumble', p = v.position; v.hitSpheres[0].center.set(p.x, p.y + (low ? .5 : 1.05), p.z); v.hitSpheres[1].center.set(p.x, p.y + (low ? .95 : 1.52) * v.model.scale, p.z); }
   function go(v, state) { v.state = state; v.t = 0; }
   function startle(v, x, z, a, b) { // sees or hears it; how long it takes to sink in differs from one to the next
     if (!v.calm) return; v.calm = false; v.fromX = x; v.fromZ = z; v.noticedAt = clock;
@@ -323,10 +343,11 @@ export function createVillagers({ scene, world, events, city }) {
     turnOf++; const n = list.length; for (let i = 0; i < n; i++) { const v = list[(i + turnOf) % n]; if (!v.removed) updateOne(v, dt); }       // take turns at planning: one way per frame
     for (let i = list.length - 1; i >= 0; i--) if (list[i].removed) list.splice(i, 1);
     for (const v of list) { v.model.yaw = v.yaw; if (v.model.visible) v.model.animate(v.s, dt); }
+    lie(dt); for (const v of list) aimSpheres(v);
     crowd.commit(hero?.position);
     for (let i = 0; i < doorState.length; i++) { const d = doorState[i]; if (d.want > 0) { d.want -= dt; d.v = min(1, d.v + dt * 3.6); } else if (d.v > 0) d.v = max(0, d.v - dt * 1.8); if (d.v !== d.sent) { d.sent = d.v; city?.openDoor?.(i, d.v); } }
   }
-  function clear() { calmMode = false; density = 0; inSight = 0; wokeAt = -99; for (const v of list) if (!v.removed) remove(v); list.length = 0; fights.length = 0; doorState.forEach((d, i) => { if (d.v || d.sent) city?.openDoor?.(i, 0); d.v = d.sent = d.want = 0; d.users = 0; }); crowd.commit(null); }
+  function clear() { calmMode = false; density = 0; inSight = 0; wokeAt = -99; for (const v of list) if (!v.removed) remove(v); list.length = 0; for (const b of bodies) { b.removed = true; crowd.remove(b.model); } bodies.length = 0; fights.length = 0; doorState.forEach((d, i) => { if (d.v || d.sent) city?.openDoor?.(i, 0); d.v = d.sent = d.want = 0; d.users = 0; }); crowd.commit(null); }
 
-  return { list, spawn, flood, setDensity, setCalm, update, clear, /** can the player see this place past the houses? */ sight: (x, z) => escape.los(hx(), hz(), x, z), get inSight() { return inSight; } };
+  return { list, bodies, spawn, flood, setDensity, setCalm, update, clear, /** can the player see this place past the houses? */ sight: (x, z) => escape.los(hx(), hz(), x, z), get inSight() { return inSight; } };
 }

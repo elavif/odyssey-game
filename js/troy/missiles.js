@@ -73,7 +73,7 @@ export function createMissiles({ scene, world, events }) {
     let n = 0, f = 0;
     for (const p of pool) {
       if (!p.on) continue;
-      if (p.flying) fly(p, dt, ctx.hero, (p.faction === 'trojan' ? ctx.greeks : ctx.trojans) || []);
+      if (p.flying) fly(p, dt, ctx.hero, (p.faction === 'trojan' ? ctx.foes || ctx.greeks : ctx.trojans) || []);
       else {
         p.t += dt;
         if (p.body) { if (p.body.removed || p.t > STICK_BODY) p.on = false; else { p.pos.copy(p.off).applyAxisAngle(UP, p.body.yaw).add(p.sphere.center); p.dir.copy(p.dl).applyAxisAngle(UP, p.body.yaw); } }

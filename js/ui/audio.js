@@ -188,6 +188,9 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
   on('villager:scream', ({ villager }) => { // a breath caught in fright, and nothing more
     const v = voice('gasp', { pos: lips(villager), ref: 5, dur: 0.3, prio: 2, gap: 0.3, gain: 0.3, echo: 0.08, group: 'mouths', max: 3 }); if (v) { noise(v, { f0: 1050, f1: 1750, q: 0.9, a: 0.1, d: 0.05, g: 0.6 }); noise(v, { at: 0.02, type: 'highpass', f0: 2600, q: 0.5, a: 0.08, d: 0.04, g: 0.12 }); }
   });
+  on('villager:died', ({ villager }) => { // breath leaving, and a soft fall; no armour on them
+    const v = voice('townfall', { pos: villager.position, ref: 6, dur: 1.2, prio: 2, gap: 0.1, gain: 0.45, echo: 0.1, group: 'falls', max: 3 }); if (v) { puff(v, 0, 0.4, 0.8); tone(v, { at: 0.5, f0: 105, f1: 42, a: 0.004, d: 0.16, g: 0.6 }); noise(v, { at: 0.5, type: 'lowpass', f0: 520, f1: 140, d: 0.14, g: 0.5 }); }
+  });
   on('villager:safe', ({ villager }) => { const v = voice('door', { pos: villager.position, ref: 6, dur: 0.9, prio: 1, gap: 0.1, gain: 0.8, echo: 0.14, group: 'doors', max: 2 }); if (v) { creak(v, { len: 0.24, f: 46, g: 0.1 }); tone(v, { at: 0.26, f0: 135, f1: 62, d: 0.18, g: 0.9 }); noise(v, { at: 0.26, type: 'lowpass', f0: 900, f1: 220, d: 0.1, g: 0.8 }); noise(v, { at: 0.42, f0: 1300, q: 3, d: 0.03, g: 0.5 }); tone(v, { at: 0.42, type: 'triangle', f0: 260, f1: 200, d: 0.06, g: 0.4 }); } });
   // Wood under strain: slow slips of a saw wave ringing in the grain
   function creak(v, { at = 0, len = 0.6, f = 38, g = 0.3 }) {

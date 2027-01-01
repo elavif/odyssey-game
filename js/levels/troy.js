@@ -23,11 +23,11 @@ export function createLevel({ scene, renderer, camera, events, input, model, hud
   prewarmSoldierModels(); prewarmVillagerModels();
   const missiles = createMissiles({ scene, world, events });
   const villagers = createVillagers({ scene, world, events, nav, city });
-  const army = createArmy({ scene, world, events, camera, avoid: () => [...game.trojans, ...game.greeks, ...villagers.list] });
+  const army = createArmy({ scene, world, events, camera, foes: () => game.trojans, victims: () => villagers.list, avoid: () => [...game.trojans, ...game.greeks, ...villagers.list] });
   const intro = createIntro({ scene, camera, input, events, world, hero, heroModel: model, horse, atmosphere, hud,
     makeSoldier: (role, seed) => createSoldierModel({ faction: 'greek', role, seed }) });
   const game = createTroyGame({ army, scene, world, city, atmosphere, horse, nav, combat, missiles, villagers, intro, events, input, hero, hud });
-  combat.setActors(hero, game.trojans);
+  combat.setActors(hero, game.trojans); combat.setBystanders(() => villagers.list);
   return {
     id: 'troy', world, hero, combat, game, enemies: game.trojans, greeks: game.greeks, intro, city, atmosphere, horse, villagers, nav, missiles, army,
     get heroFree() { return !intro.active; },

@@ -272,6 +272,12 @@ function createPerson(index) {
       stand(p, o, e, stoop); const l = sin(e * 1.1 + index); p[HR] += .14; p[CR] += .16; p[HD] -= .12; p[HX + 2] += .1; p[CR + 1] = .3 * l; p[HD + 1] = .6 * l; set(p, FL, .1, .08, .2);
       set(p, HL, .34, .22, .14); set(p, HRT, -.1, .24, .17); p[EL] = .8; p[ER] = .7; holdProp(0);
     },
+    die(s, e, t) { // s.side: +1 falls on the face, -1 on the back; lies still at t = 1
+      stand(p, o, e, stoop); const f = s.side >= 0 ? 1 : -1, d = ramp(t, .05, .8), b = bell(t, .3, .3), L = (i, x, y, z) => { p[i] = lerp(p[i], x, d); p[i + 1] = lerp(p[i + 1], y, d); p[i + 2] = lerp(p[i + 2], z, d); };
+      L(HX, 0, .14, -.05 * f); p[HX + 1] -= .12 * b; L(HR, 1.5 * f, 0, .05); L(CR, .04 * f + .25 * b, .1, .06); L(HD, f > 0 ? -.1 : .05, index % 2 ? .75 : -.75, 0);
+      L(FL, .14, .07, -.74 * f); L(FR, -.1, .07, -.66 * f); p[FL + 3] = p[FR + 3] = (f > 0 ? 1.3 : -.5) * d;
+      if (f > 0) { L(HL, .4, .05, .74); L(HRT, -.38, .05, .2); } else { L(HL, .52, .05, -.3); L(HRT, -.44, .05, -.62); } p[GROUND] = d; p[PX] = 1.45 * d;
+    },
     sit(s, e) { // on the ground against a wall; s.t = how deeply asleep (0 a tipsy reveller, 1 sound asleep)
       const z = s.t || 0, b = .012 * sin(e * 1.5), sw = (1 - z) * sin(e * .8); set(p, HX, 0, .15, -.02); set(p, HR, -.22, 0, .04 * sw); set(p, CR, lerp(-.02, .2, z) + b, .1 * sw, .1 * sw); set(p, HD, lerp(-.1, .55, z) + .05 * sw, .35 * sw, lerp(.1 * sw, .22, z));
       set(p, FL, .15, .08, .78); p[FL + 3] = -.5; set(p, FR, -.15, .08, .42); p[FR + 3] = 0; set(p, HL, .2, -.2, .22); set(p, HRT, -.2, -.14, .26); p[EL] = p[ER] = .5; p[GROUND] = 0; p[PX] = p[PZ] = 0; p[EF] = -1;
@@ -328,7 +334,7 @@ function createPerson(index) {
     variant: o, index, scale, height: 1.7 * scale, bones, position: V(), yaw: 0, visible: true, lamp: o.prop === 'lamp',
     animate(s, dt) {
       const name = POSES[s.anim] ? s.anim : s.speed > .15 ? 'move' : 'idle';
-      if (name !== mode) { from.set(cur); blend = mode ? 0 : 1; blendTime = name === 'gasp' || name === 'stumble' ? .12 : mode === 'cower' ? .4 : .24; mode = name; }
+      if (name !== mode) { from.set(cur); blend = mode ? 0 : 1; blendTime = name === 'gasp' || name === 'stumble' || name === 'die' ? .12 : mode === 'cower' ? .4 : .24; mode = name; }
       this.clock = s.elapsed; phase += gait * dt; phase -= Math.floor(phase); if (!(s.speed > .1)) gait = 0;
       POSES[name](s, s.elapsed + index * 1.7, clamp(s.t || 0, 0, 1));
       blend = min(1, blend + dt / blendTime); const k = smooth(blend); for (let i = 0; i < NP; i++) cur[i] = blend < 1 ? lerp(from[i], p[i], k) : p[i];

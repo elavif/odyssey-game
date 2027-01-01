@@ -182,7 +182,7 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
         hud.showPrompt?.({ key: 'E', text: 'Hold to turn the winch', progress: winch });
         if (turning) hero.noise = Math.max(hero.noise, 7);
         if (winch >= 1) return openGate();
-      } else { winch = Math.max(0, winch - dt / 2); hud.showPrompt?.(quarry ? { key: 'E', text: quarry.mind === 'asleep' ? 'Kill him in his sleep' : 'Take him down silently' } : null); }
+      } else { winch = Math.max(0, winch - dt / 2); hud.showPrompt?.(quarry ? { key: 'E', text: quarry.villager ? 'Kill silently' : quarry.mind === 'asleep' ? 'Kill him in his sleep' : 'Take him down silently' } : null); }
       if (ctx.alarm && (waveT -= dt) <= 0) wave();
     } else if (stage === 'streets') {
       setObjective('Fight your way up the main street', `The market is at the far end. ${men(n)}.`, p.z < -40 && n ? trojans.find(s => s.alive)?.position : p.z > -20 ? { x: 0, z: -30 } : PLACES.market, done);
@@ -241,6 +241,7 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
         events.emit('game:victory', {});
       }
     }
+    ctx.foes = army?.fighters.length ? greeks.concat(army.fighters) : greeks; ctx.victims = villagers.list;
     for (const s of trojans) s.update(dt, ctx);
     for (const s of greeks) s.update(dt, ctx);
     for (const l of [trojans, greeks]) for (let i = l.length - 1; i >= 0; i--) if (l[i].removed) { l[i].dispose(); l.splice(i, 1); }

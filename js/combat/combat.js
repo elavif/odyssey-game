@@ -87,6 +87,8 @@ function rockGeometry() {
 export function createCombat({ scene, world, camera, events }) {
   const group = new THREE.Group(); group.name = 'combat'; scene.add(group);
   const vfx = createVfx({ scene, world, camera, events });
+  let bystanders = null; // () => unarmed people: blows and arrows hurt them, but nobody locks on to them
+  const everyone = () => { const b = bystanders?.(); return b && b.length ? giants.concat(b) : giants; };
   let hero = null, giants = NONE, clock = 0, heroStruckAt = -9;
   const v1 = V(), v2 = V(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), M = new THREE.Matrix4(), ONE = new THREE.Vector3(1, 1, 1);
   const cols = () => world.colliders || NONE, floorAt = (x, z) => Math.max(0, world.heightAt(x, z));
@@ -125,7 +127,7 @@ export function createCombat({ scene, world, camera, events }) {
     const l = Math.hypot(dir.x, dir.z); if (l < 1e-6) return NONE;
     const fx = dir.x / l, fz = dir.z / l; let out = NONE, crit = false, killed = false, struck = 0, list = giants;
     if (maxTargets < Infinity) { // the nearest men first (the loop runs backwards); a swing counts all whom it has met so far
-      struck = hitSet?.size || 0; const far = g => (g.position.x - origin.x) ** 2 + (g.position.z - origin.z) ** 2; list = giants.filter(g => g && g.alive && Math.hypot(g.position.x - origin.x, g.position.z - origin.z) < range + 3).sort((a, b) => far(b) - far(a));
+      struck = (hitSet?.size || 0) - (hitSet?.soft || 0); const far = g => (g.position.x - origin.x) ** 2 + (g.position.z - origin.z) ** 2; list = giants.filter(g => g && g.alive && Math.hypot(g.position.x - origin.x, g.position.z - origin.z) < range + 3).sort((a, b) => far(b) - far(a));
     }
     for (let gi = list.length - 1; gi >= 0 && struck < maxTargets; gi--) {
       const g = list[gi]; if (!g || !g.alive || g.removed || hitSet?.has(g.id)) continue;
@@ -141,6 +143,11 @@ export function createCombat({ scene, world, camera, events }) {
       point.multiplyScalar(d > best.r ? best.r / d : 1).add(c);
       const e = giantHit(g, best, point, V().set(fx, 0, fz), damage, poise, weapon, attack);
       crit ||= e.crit; killed ||= e.killed; if (out === NONE) out = []; out.push(e);
+    }
+    for (const g of bystanders?.() || NONE) { // whoever else stands in the way of the blade
+      if (!g.alive || hitSet?.has(g.id)) continue; const s = g.hitSpheres.find(s => ballInStrike(s.center, s.r, origin, fx, fz, range, arc, maxHeight)); if (!s) continue;
+      if (hitSet) { hitSet.add(g.id); hitSet.soft = (hitSet.soft || 0) + 1; }
+      const e = giantHit(g, s, s.center.clone(), V().set(fx, 0, fz), damage, poise, weapon, attack); killed ||= e.killed; if (out === NONE) out = []; out.push(e);
     }
     if (out.length) feel(weapon, crit, killed);
     return out;
@@ -167,7 +174,7 @@ export function createCombat({ scene, world, camera, events }) {
     const g = p.giant, c = g.hitSpheres[p.si].center; q1.setFromUnitVectors(p.lim, limb(g, p.si, p)); q2.setFromAxisAngle(UP, g.yaw || 0).multiply(q1);
     p.pos.copy(p.off).applyQuaternion(q2).add(c); p.dir.copy(p.dl).applyQuaternion(q2);
   }
-  const gone = g => g.removed || !giants.includes(g);
+  const gone = g => g.removed || !giants.includes(g) && !g.villager;
 
   /* ---- arrows and the spear ---- */
   const MAXA = 72, arrows = Array.from({ length: MAXA }, () => shaft('bow')); let arrowNext = 0;
@@ -188,7 +195,7 @@ export function createCombat({ scene, world, camera, events }) {
     const g = GRAVITY[p.weapon === 'bow' ? 'arrow' : 'spear'], a = p.prev.copy(p.pos), b = p.pos; p.t += dt;
     b.addScaledVector(p.vel, dt); b.y -= .5 * g * dt * dt; p.vel.y -= g * dt; if (!p.harmless) p.dir.copy(p.vel).normalize();
     let best = null, bi = 0, bt = sweepWorld(a, b, 0, ground) ? hitW.t : 2; const kind = hitW.kind;
-    if (!p.harmless) for (const G of giants) { if (!G.alive || G.removed) continue; const S = G.hitSpheres; for (let i = 0; i < S.length; i++) { const c = S[i].center, t = segSphere(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, S[i].r); if (t >= 0 && t < bt) { bt = t; best = G; bi = i; } } }
+    if (!p.harmless) for (const G of everyone()) { if (!G.alive || G.removed) continue; const S = G.hitSpheres; for (let i = 0; i < S.length; i++) { const c = S[i].center, t = segSphere(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, S[i].r); if (t >= 0 && t < bt) { bt = t; best = G; bi = i; } } }
     if (!p.wet && a.y > 0 && b.y <= 0) { // the surface comes before whatever is below it
       const t = a.y / (a.y - b.y);
       if (t < bt) { const x = lerp(a.x, b.x, t), z = lerp(a.z, b.z, t); p.wet = true; vfx.splash(x, z, p.weapon === 'bow' ? .12 : .25);
@@ -308,6 +315,7 @@ export function createCombat({ scene, world, camera, events }) {
   const combat = {
     vfx, spear: null, group, arrows, boulders, waves,
     setActors(h, g) { hero = h; giants = g || NONE; vfx.setHero(h); },
+    setBystanders(f) { bystanders = f; }, get bystanders() { return bystanders?.() || NONE; },
     strikeGiants, strikeHero, fireArrow, throwSpear, tryPickupSpear, throwBoulder, shockwave,
     telegraph: o => vfx.telegraph(o),
     update(dt) { clock += dt; vfx.streaks.begin(); updateArrows(dt); updateSpear(dt); vfx.streaks.end(); updateBoulders(dt); updateWaves(dt); vfx.update(dt); },

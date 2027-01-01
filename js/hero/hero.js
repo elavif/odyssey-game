@@ -78,7 +78,7 @@ export function createHero({ scene, camera, world, input, combat, events, model,
   combat.setActors = function (h, list) { giants = list; return setActors?.call(combat, h, list); };
 
   function setSneak(on) { on = on && stealth; if (on === hero.sneaking) return; hero.sneaking = on; events.emit('hero:sneak', { on }); }
-  function findVictim() { let best = null, bd = 9; for (const g of giants) if (g.alive && g.canTakedown?.(hero)) { const d = reach(g); if (d < bd) { bd = d; best = g; } } return best; }
+  function findVictim() { let best = null, bd = 9; for (const g of combat.bystanders?.length ? giants.concat(combat.bystanders) : giants) if (g.alive && g.canTakedown?.(hero)) { const d = reach(g); if (d < bd) { bd = d; best = g; } } return best; }
   function setSpear(v) { hero.spearInHand = v; model.setSpearInHand(v); }
   function stopAim() { hero.aiming = drawing = wantShot = false; hero.draw = 0; }
   function setLock(g) { if (g === hero.lockTarget) return; hero.lockTarget = g; flick = 0; events.emit('hero:lock', { giant: g }); }
