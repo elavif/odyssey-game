@@ -10,7 +10,7 @@ const NOTICE = 0.3, WALK_OVER = 0.55;               // levels of aware
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 /** How far a man standing at (x, z) can be made out. */
-export const sightRange = (x, z, crouched) => (6 + 16 * lightAt(x, z)) * (crouched ? 0.6 : 1);
+export const sightRange = (x, z, crouched) => (6 + 16 * lightAt(x, z)) * (crouched ? 0.52 : 1);
 /** 0..1 = nearness (0 at his feet, 1 at the edge of sight) when guard g sees a man at p; -1 when he does not. */
 export function sees(world, g, p, crouched, widen = 1) {
   const dx = p.x - g.position.x, dz = p.z - g.position.z, d = Math.hypot(dx, dz), range = sightRange(p.x, p.z, crouched) * widen;

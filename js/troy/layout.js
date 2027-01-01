@@ -36,7 +36,7 @@ export const PLACES = {
 };
 /** Fires: size in metres; stage 0 burns from the start, 1 after the gate opens, 2 after the market. roof: on top of a block. */
 export const FIRES = [
-  { x: -11, z: 12, size: 1.2, stage: 0 }, { x: -13, z: 64, size: 1, stage: 0 }, { x: 13, z: 64, size: 1, stage: 0 },
+  { x: -11, z: 12, size: 1.2, stage: 0 }, { x: -5.6, z: 65.2, size: 1, stage: 0 }, { x: 13, z: 64, size: 1, stage: 0 },
   { x: -17, z: -91, size: 1, stage: 0 }, { x: 17, z: -91, size: 1, stage: 0 }, { x: -9, z: -144, size: 1, stage: 0 }, { x: 9, z: -144, size: 1, stage: 0 },
   { x: -26, z: 20, size: 5, stage: 1, roof: true }, { x: 14, z: -31, size: 5, stage: 1, roof: true }, { x: 13, z: 36, size: 5, stage: 1, roof: true },
   { x: -14, z: -50, size: 6, stage: 2, roof: true }, { x: 27, z: -66, size: 6, stage: 2, roof: true }, { x: -27, z: -100, size: 6, stage: 2, roof: true },
@@ -44,7 +44,7 @@ export const FIRES = [
 ];
 /** Things to hide behind or push past in the streets (carts, stalls, altars). The city agent draws them. */
 export const COVER = [
-  { kind: 'cart', x: -4.6, z: 33, hx: 1.6, hz: 1, h: 1.5, rot: 0.2 }, { kind: 'stall', x: -9, z: 56.2, hx: 2, hz: 1, h: 2.4 }, { kind: 'cart', x: 11, z: 18.5, hx: 1.9, hz: 1, h: 1.5, rot: -0.4 },
+  { kind: 'cart', x: -6.6, z: 60.4, hx: 1.7, hz: 1, h: 1.5, rot: 0.3 }, { kind: 'cart', x: 11, z: 60.6, hx: 1.7, hz: 1, h: 1.5, rot: -0.25 }, { kind: 'cart', x: -4.6, z: 33, hx: 1.6, hz: 1, h: 1.5, rot: 0.2 }, { kind: 'stall', x: -9, z: 56.2, hx: 2, hz: 1, h: 2.4 }, { kind: 'cart', x: 11, z: 18.5, hx: 1.9, hz: 1, h: 1.5, rot: -0.4 },
   { kind: 'cart', x: -33.8, z: 24, hx: 1, hz: 1.6, h: 1.5, rot: 0.1 }, { kind: 'stall', x: 29.6, z: 33, hx: 1.1, hz: 2, h: 2.4 },
   { kind: 'altar', x: 14, z: -8, hx: 1.6, hz: 1.2, h: 1.3 }, { kind: 'cart', x: -16, z: -9, hx: 1.9, hz: 1, h: 1.5, rot: 0.5 }, { kind: 'well', x: 15, z: 16, r: 1.3, h: 1.1 },
   { kind: 'cart', x: 3.6, z: 38, hx: 1.8, hz: 1, h: 1.5, rot: 1.2 }, { kind: 'barricade', x: -3.4, z: -30, hx: 2.4, hz: 0.7, h: 1.4, rot: 0.1 }, { kind: 'barricade', x: 3.2, z: -46, hx: 2.6, hz: 0.7, h: 1.4, rot: -0.12 },
@@ -56,8 +56,7 @@ export const COVER = [
 export const SENTRIES = [
   { role: 'spearman', x: -12.5, z: 14.6, yaw: 2.6, asleep: true }, { role: 'swordsman', x: -9.2, z: 14.4, yaw: -2.6, asleep: true }, { role: 'spearman', x: -13.6, z: 10.6, yaw: 1, asleep: true },
   { role: 'spearman', x: 3.4, z: 26, yaw: Math.PI },             // watches the square from the mouth of the gate street
-  { role: 'swordsman', x: 3.2, z: 60.5, yaw: Math.PI },          // beside the winch
-  { role: 'spearman', x: -3.4, z: 63.6, yaw: Math.PI },          // in front of the gate
+  { role: 'swordsman', x: 3.4, z: 60, yaw: 0.25 },             // beside the winch
   { role: 'archer', x: 9.5, z: 57, yaw: -2.2, asleep: true },
 ];
 /** Torch bearers who walk these points in a loop (or back and forth), stopping `wait` seconds at each. */

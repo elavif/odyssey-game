@@ -21,7 +21,7 @@ const SPOTS = [[0, 76], [0, 50], [0, 30], [-14, 8], [14, 8], [0, -24], [-33, -8]
 
 export function createTroyGame({ army = null, scene, world, city, atmosphere, horse, nav, combat, missiles, villagers, intro, events, input, hero, hud }) {
   const trojans = [], greeks = [], marker = new THREE.Vector3(), ctx = { hero, trojans, greeks, frozen: false, alarm: false, war: false, army }, queue = [];
-  let clock = 0, seed = 1, stage = 'horse', time = 0, groups = [], gateOpen = 0, gateWant = 0, winch = 0, waveT = 0, floodT = 0, turning = false, quarry = null, helpT = 0, boss = null, won = false, total = 0;
+  let clock = 0, bossHp = 1e9, slain = 0, slainStage = '', seed = 1, stage = 'horse', time = 0, groups = [], gateOpen = 0, gateWant = 0, winch = 0, waveT = 0, floodT = 0, turning = false, quarry = null, helpT = 0, boss = null, won = false, total = 0;
 
   const game = {
     levelId: 'troy', wave: 0, mode: 'title', slowmo: false, spear: null, trojans, greeks,
@@ -97,6 +97,7 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
   const left = () => { let n = 0; for (const g of groups) if (g.must) n += g.men ? g.men.filter(s => s.alive).length : g.roles.length; return n; };
 
   function clear() {
+    bossHp = boss ? boss.hp : 1e9;
     for (const l of [trojans, greeks]) { for (const s of l) s.dispose(); l.length = 0; }
     villagers.clear(); missiles.clear(); combat.clear(); groups = []; queue.length = 0; boss = null; quarry = null;
   }
@@ -115,8 +116,8 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
         return;
       }
       const s = START[name]; hero.respawn(s); horse.setInteriorVisible(false); horse.setExteriorVisible(true); horse.setHatch(1); atmosphere.setInside(false, true); hud.setMode?.('play');
-      if (!gateWant) menAtHorse(); else HORSE_MEN.forEach(role => { const p = near(s.x, s.z + 3, 3.5); addGreek(role, p.x, p.z, false, s.yaw); });
-      if (gateWant) for (let i = 0; i < 14; i++) queue.push(() => { const p = near(s.x, s.z + 10, 6); addGreek(ROLES[i % 5], p.x, p.z, false, s.yaw); });
+      if (!gateWant) menAtHorse(); else HORSE_MEN.forEach(role => { const p = near(s.x, s.z - 5, 3.5); addGreek(role, p.x, p.z, false, s.yaw); });
+      if (gateWant) for (let i = 0; i < 16; i++) queue.push(() => { const p = near(s.x, s.z + (i % 2 ? -7 : 4), 4); addGreek(ROLES[i % 5], p.x, p.z, false, s.yaw); });
     } else hud.setMode?.('play');
     atmosphere.setStage(FIRE[name], fresh); events.emit('troy:stage', { stage: FIRE[name], name });
     const Z = () => hero.position.z;
@@ -134,7 +135,7 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
       if (fresh) { army?.charge(); army?.setAmount(name === 'streets' ? 1 : 0.4); }
     }
     if (name === 'streets') {
-      group(['spearman', 'swordsman', 'spearman', 'archer', 'swordsman', 'captain', 'spearman', 'archer'], 0, -2, 8, { charge: true });
+      group(['spearman', 'swordsman', 'spearman', 'archer', 'swordsman', 'captain', 'spearman', 'archer'], 0, -6, 6, { when: () => time > 3, charge: true });
       group(['spearman', 'spearman', 'archer', 'swordsman', 'spearman', 'captain', 'swordsman', 'archer'], 0, -33, 4, { when: () => Z() < 18 });
       group(['swordsman', 'swordsman', 'spearman', 'spearman'], -28, -40, 2, { when: () => Z() < -24, charge: true });
       group(['spearman', 'archer', 'swordsman', 'swordsman'], 28, -40, 2, { when: () => Z() < -26, charge: true });
@@ -147,6 +148,12 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
       if (!greeks.some(g => g.alive && g.role === 'menelaus')) { const p = near(hero.position.x, hero.position.z + 5, 3); addGreek('menelaus', p.x, p.z, false, Math.PI, 'Menelaus'); }
       group(['spearman', 'spearman', 'archer', 'swordsman', 'captain', 'swordsman', 'spearman', 'archer'], 0, -118, 6, { when: () => Z() < -84 || fresh });
       const p = { x: 0, z: -138 }; boss = addTrojan('deiphobus', p.x, p.z, { order: { type: 'hold', x: p.x, z: p.z, r: 16 } });
+      if (boss && slainStage === name) boss.hp = Math.min(boss.maxHp, bossHp + boss.maxHp * 0.15); // he keeps most of his wounds from the last try
+    }
+    if (slainStage !== name) { slainStage = name; slain = 0; }
+    else { // the army has fought on while he lay there: those already beaten stay beaten
+      let gone = slain;
+      for (const q of groups) { const k = Math.min(gone, q.roles.length - 1); if (k > 0) { q.roles = q.roles.slice(k); gone -= k; } }
     }
     runGroups();
     if (fresh && before !== name && name !== 'free') hero.lockTarget = null;
@@ -242,7 +249,7 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
     game.spear = combat.spear && combat.spear.state === 'stuck' ? combat.spear : null;
   }
 
-  events.on('giant:died', ({ giant, byHero }) => { if (byHero === false || won) return; game.kills++; game.gainKleos(SOLDIERS[giant.role]?.kleos ?? 8); });
+  events.on('giant:died', ({ giant, byHero }) => { if (ctx.war && hero.alive) slain++; if (byHero === false || won) return; game.kills++; game.gainKleos(SOLDIERS[giant.role]?.kleos ?? 8); });
   events.on('troy:reinforce', ({ x, z, n }) => { for (let i = 0; i < n; i++) { const p = near(x + (i % 2 ? 12 : -12), z, 3); addTrojan(i % 2 ? 'spearman' : 'swordsman', p.x, p.z, { order: { type: 'attack' } }); } });
   events.on('troy:alarm', raiseAlarm);
   return game;
