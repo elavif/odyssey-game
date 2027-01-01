@@ -1,4 +1,4 @@
-// Geometry of the warriors: one skinned mesh per look, vertex colours, alpha of the colour = how metallic the face is.
+// Geometry of the warriors: one skinned mesh per look, vertex colours, alpha of the colour: 0 cloth, 1 metal, 1/2 flame.
 // Body space: +z forward, +x = his left. Weapons and shield are modelled in their own bone's frame (bone bound at the origin).
 import * as THREE from 'three';
 import { clamp, lerp, smooth } from '../core/physics.js';
@@ -17,12 +17,13 @@ export const BIND = [
 export const BIND_CLOAK = [0, 1, 2].map(i => [0, CKY - i * DIM.CK, CKZ]);
 
 const colCache = new Map();
-const C3 = h => { let c = colCache.get(h); if (!c) { c = new THREE.Color(h & 0xffffff); c.a = h > 0xffffff ? 1 : 0; colCache.set(h, c); } return c; };
-const M = h => (h & 0xffffff) + 0x1000000; // metal
+const C3 = h => { let c = colCache.get(h); if (!c) { c = new THREE.Color(h & 0xffffff); c.a = h >= 0x2000000 ? .5 : h > 0xffffff ? 1 : 0; colCache.set(h, c); } return c; };
+const M = h => (h & 0xffffff) + 0x1000000, GLOW = h => (h & 0xffffff) + 0x2000000; // metal; flame
 let seedN = 7; const rnd = () => { seedN = (seedN * 16807) % 2147483647; return seedN / 2147483647; };
 
 class Geo {
-  constructor() { this.p = []; this.c = []; this.si = []; this.sw = []; }
+  /** lod 0: full; 1: about a third, for the crowd of the army; 2: a tenth, for the crowd far away */
+  constructor(lod = 0) { this.lod = lod; this.p = []; this.c = []; this.si = []; this.sw = []; }
   tri(a, b, c, col, w) {
     const k = C3(col), j = .94 + rnd() * .12;
     for (const q of [a, b, c]) {
@@ -32,6 +33,10 @@ class Geo {
     }
   }
   loft(rings, seg, col, w, { f, capA = true, capB = true, open = 0, phase = 0, inside = false } = {}) {
+    if (this.lod) { // fewer sides, fewer rings; the colours stay where they were
+      const s0 = seg, n = rings.length, far = this.lod > 1, step = far ? 3 : 2, base = typeof col === 'function' ? col : null; seg = seg <= 4 ? (far ? 3 : seg) : max(far ? 4 : 5, Math.round(seg * (far ? .45 : .6)));
+      const keep = rings.map((_, i) => i).filter(i => i === 0 || i === n - 1 || (n > 3 && i % step === 0 && n - 1 - i > step / 2)), g = f; if (base) col = (i, s) => base(keep[i], Math.floor(s * s0 / seg)); if (g) f = (a, r, i) => g(a, r, keep[i]); rings = keep.map(i => rings[i]);
+    }
     const R = rings.map((r, i) => {
       const c = V(...r.c), u = V(...r.u), v = V(...r.v), o = [];
       for (let s = 0; s <= seg; s++) { const a = open ? -open + 2 * open * s / seg : (s % seg) / seg * 2 * PI + phase, k = f ? f(a, r, i) : 1; o.push(c.clone().addScaledVector(u, cos(a) * k).addScaledVector(v, sin(a) * k)); }
@@ -63,7 +68,7 @@ class Geo {
   decal(pts, z, col, w) {
     const P = pts.map(([x, y]) => new THREE.Vector2(x, y)); if (THREE.ShapeUtils.area(P) < 0) P.reverse();
     const put = q => V(q.x, q.y, z(hypot(q.x, q.y)));
-    const go = (a, b, c, d) => { const l = [a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)], m = max(...l); if (d > 3 || m < .15) return this.tri(put(a), put(b), put(c), col, w); const i = l.indexOf(m), [p, q, r] = i === 0 ? [a, b, c] : i === 1 ? [b, c, a] : [c, a, b], h = p.clone().add(q).multiplyScalar(.5); go(p, h, r, d + 1); go(h, q, r, d + 1); };
+    const go = (a, b, c, d) => { const l = [a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)], m = max(...l); if (d > (this.lod ? 0 : 3) || m < .15) return this.tri(put(a), put(b), put(c), col, w); const i = l.indexOf(m), [p, q, r] = i === 0 ? [a, b, c] : i === 1 ? [b, c, a] : [c, a, b], h = p.clone().add(q).multiplyScalar(.5); go(p, h, r, d + 1); go(h, q, r, d + 1); };
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(P, [])) go(P[a], P[b], P[c], 0);
   }
   build() {
@@ -111,32 +116,32 @@ function torso(g, L) {
     return i === 0 || i > 8 ? SAFF : (i + s) % 2 ? OCHRE : BRONZE_D; // scales
   };
   g.lathe(rows, 16, col, wTorso, { f });
-  if (!cloth) for (const s of [-1, 1]) { const c = L.torso === 'linen' ? LINEN : L.boss ? GOLD : BRONZE_D; g.bar([s * .115, 1.495, -.1], [s * .135, 1.52, 0], [.036, .012], [.038, .013], c, 2); g.bar([s * .135, 1.52, 0], [s * .11, 1.42, .137], [.038, .013], [.028, .012], c, 2); g.ball([s * .108, 1.415, .148], [.016, .016, .01], GOLD, 2, 5, 3); }
+  if (!cloth && g.lod < 2) for (const s of [-1, 1]) { const c = L.torso === 'linen' ? LINEN : L.boss ? GOLD : BRONZE_D; g.bar([s * .115, 1.495, -.1], [s * .135, 1.52, 0], [.036, .012], [.038, .013], c, 2); g.bar([s * .135, 1.52, 0], [s * .11, 1.42, .137], [.038, .013], [.028, .012], c, 2); if (!g.lod) g.ball([s * .108, 1.415, .148], [.016, .016, .01], GOLD, 2, 5, 3); }
   // sleeveless edges, belt, skirt, strips
-  g.lathe([[.945, .18, .142], [.99, .178, .14]], 14, L.boss ? GOLD : LEATHER_D, 0); g.ball([0, .968, .144], [.032, .028, .013], GOLD, 0, 6, 3);
+  g.lathe([[.945, .18, .142], [.99, .178, .14]], 14, L.boss ? GOLD : LEATHER_D, 0); if (!g.lod) g.ball([0, .968, .144], [.032, .028, .013], GOLD, 0, 6, 3);
   const wave = (a, r) => 1 + .045 * sin(a * 8) * clamp((.95 - r.y) / .3, 0, 1), hemY = L.cap || L.boss ? .56 : .6;
   g.lathe([[.955, .168, .13], [.86, .194, .162], [.74, .216, .19], [.65, .23, .204], [hemY, .237, .212]], 18, i => i === 3 ? L.hem : L.tunic, wSkirt(.86), { f: wave, capA: false, capB: false });
-  g.lathe([[hemY, .234, .209], [.7, .216, .189], [.86, .185, .152]], 12, L.gk ? 0x1d3252 : 0x5a3310, wSkirt(.86), { capA: false, capB: false, inside: true });
-  if (!cloth) for (let i = 0; i < 14; i++) {
-    const a = (i + .5) / 14 * 2 * PI, x = sin(a), z = cos(a), A = [x * .192, .955, z * .154], E = [x * .232, .74, z * .195], w = wSkirt(.84), mid = V(...E), W = () => w(mid), t = [z, 0, -x];
-    g.bar(A, E, [.027, .006], [.03, .006], L.strip, W, 4, t); g.bar([E[0], E[1] + .02, E[2]], [E[0], E[1] - .02, E[2]], [.032, .009], [.026, .009], L.boss || L.cap ? GOLD : L.stripTip, W, 4, t);
+  if (g.lod < 2) g.lathe([[hemY, .234, .209], [.7, .216, .189], [.86, .185, .152]], 12, L.gk ? 0x1d3252 : 0x5a3310, wSkirt(.86), { capA: false, capB: false, inside: true });
+  const strips = g.lod ? 9 : 14; if (!cloth && g.lod < 2) for (let i = 0; i < strips; i++) {
+    const a = (i + .5) / strips * 2 * PI, x = sin(a), z = cos(a), A = [x * .192, .955, z * .154], E = [x * .232, .74, z * .195], w = wSkirt(.84), mid = V(...E), W = () => w(mid), t = [z, 0, -x];
+    g.bar(A, E, [.027, .006], [.03, .006], L.strip, W, 4, t); if (!g.lod) g.bar([E[0], E[1] + .02, E[2]], [E[0], E[1] - .02, E[2]], [.032, .009], [.026, .009], L.boss || L.cap ? GOLD : L.stripTip, W, 4, t);
   }
 }
 function head(g, L) {
   const H = 4, S = L.skin, sd = C3(S).clone().multiplyScalar(.8).getHex();
   g.lathe([[1.46, .075, .072], [1.52, .06, .062, 0, .004], [1.63, .058, .062, 0, .006]], 8, S, q => { const t = clamp((q.y - 1.5) / .1, 0, 1); return t < .5 ? [[2, 1 - 2 * t], [3, 2 * t]] : [[3, 2 - 2 * t], [4, 2 * t - 1]]; });
   g.lathe([[1.59, .034, .04, 0, .045], [1.61, .054, .066, 0, .03], [1.645, .068, .086, 0, .016], [1.69, .075, .094, 0, .012], [1.735, .078, .098, 0, .01], [1.79, .066, .084, 0, .006]], 10, S, H);
-  g.loft([{ c: [0, 1.655, .11], u: [.015, 0, 0], v: [0, .004, .014] }, { c: [0, 1.668, .116], u: [.016, 0, 0], v: [0, .006, .02] }, { c: [0, 1.715, .103], u: [.009, 0, 0], v: [0, .003, .01] }], 4, sd, H, { phase: PI / 4 });
-  for (const s of [-1, 1]) {
+  if (!g.lod) g.loft([{ c: [0, 1.655, .11], u: [.015, 0, 0], v: [0, .004, .014] }, { c: [0, 1.668, .116], u: [.016, 0, 0], v: [0, .006, .02] }, { c: [0, 1.715, .103], u: [.009, 0, 0], v: [0, .003, .01] }], 4, sd, H, { phase: PI / 4 });
+  if (!g.lod) for (const s of [-1, 1]) {
     g.bar([s * .012, 1.709, .108], [s * .054, 1.711, .086], [.007, .01], [.006, .008], L.hair, H, 4, [0, 1, 0]);
     g.ball([s * .03, 1.692, .099], [.013, .007, .007], 0xf2ead8, H, 5, 2); g.ball([s * .03, 1.692, .1055], [.006, .0065, .004], 0x2b1c14, H, 4, 2);
   }
-  g.bar([-.022, 1.632, .106], [.022, 1.632, .106], [.004, .004], [.004, .004], 0x8a4a3a, H, 4, [0, 1, 0]);
+  if (!g.lod) g.bar([-.022, 1.632, .106], [.022, 1.632, .106], [.004, .004], [.004, .004], 0x8a4a3a, H, 4, [0, 1, 0]);
   const b = L.beard; // 0 stubble, 1 short, 2 full, 3 long
   if (b) {
     const len = [0, 1.585, 1.55, 1.515][b], w = b === 3 ? 1.15 : 1;
     g.lathe([[len, .012, .01, 0, .08], [lerp(len, 1.62, .4), .038 * w, .03, 0, .074], [lerp(len, 1.62, .75), .053 * w, .044, 0, .06], [1.624, .061, .056, 0, .046]], 8, L.hair, H, { f: (a, r, i) => 1 + (i % 2 ? .1 : -.06) * cos(a * 4) });
-    for (const s of [-1, 1]) { g.bar([0, 1.645, .116], [s * .042, 1.63, .092], [.009, .009], [.005, .007], L.hair, H, 4, [0, 1, 0]); g.bar([s * .066, 1.7, .04], [s * .05, 1.6, .055], [.012, .024], [.014, .024], L.hair, H, 4); }
+    if (!g.lod) for (const s of [-1, 1]) { g.bar([0, 1.645, .116], [s * .042, 1.63, .092], [.009, .009], [.005, .007], L.hair, H, 4, [0, 1, 0]); g.bar([s * .066, 1.7, .04], [s * .05, 1.6, .055], [.012, .024], [.014, .024], L.hair, H, 4); }
   }
   g.lathe([[1.54, .045, .02, 0, -.075], [1.57, .068, .034, 0, -.066], [1.62, .078, .05, 0, -.05], [1.71, .08, .06, 0, -.04]], 8, L.hair, H, { f: (a, r, i) => 1 + (i % 2 ? .07 : -.07) * cos(a * 5) });
   L.bow ? cap(g, L) : helmet(g, L);
@@ -154,7 +159,7 @@ function helmet(g, L) {
   const H = 4, c = L.boss ? GOLD : L.gk ? BRONZE : M(0xb87f42), d = L.boss ? M(0xb5802c) : BRONZE_D, cone = L.gk && !L.cap && !L.men && L.v % 3 === 2;
   g.lathe(cone ? [[1.706, .108, .13], [1.725, .104, .126], [1.79, .088, .106], [1.86, .054, .066], [1.92, .014, .018]].map(r => [...r, 0, .003]) : [[1.706, .107, .129], [1.725, .104, .126], [1.77, .098, .118], [1.812, .08, .097], [1.845, .05, .062], [1.862, .006, .008]].map(r => [...r, 0, .003]), 12, (i, s) => i === 0 ? GOLD : L.boss && (s + i) % 3 === 0 ? d : c, H, { capA: false });
   const back = [[1.72, .105, .122, .003], [1.66, .1, .11, 0], [1.595, .114, .138, -.012]].map(([y, a, b, z]) => ({ c: [0, y, z], u: [0, 0, -b], v: [a, 0, 0] }));
-  g.loft(back, 7, c, H, { open: 1.35 }); g.loft(back, 7, d, H, { open: 1.35, inside: true });
+  g.loft(back, 7, c, H, { open: 1.35 }); if (g.lod < 2) g.loft(back, 7, d, H, { open: 1.35, inside: true });
   for (const s of [-1, 1]) g.loft([{ c: [s * .093, 1.715, .045], u: [0, 0, .038], v: [.008, 0, 0] }, { c: [s * .086, 1.66, .057], u: [0, 0, .034], v: [.008, 0, 0] }, { c: [s * .064, 1.59, .078], u: [0, 0, .014], v: [.007, 0, 0] }], 5, c, H);
   if (L.gk && !cone) g.bar([0, 1.735, .128], [0, 1.668, .134], [.009, .006], [.011, .005], c, H); // nose guard
   const two = (i, s) => (i % 3 === 0 ? L.crestB : L.crestA);
@@ -185,18 +190,18 @@ function limbs(g, L) {
     if (!L.sleeve) g.lathe([[1.075, .052, .055, X + s * .003], [1.05, .052, .055, X + s * .003], [.92, .037, .04, X], [.9, .038, .041, X]], 8, i => i !== 1 ? L.accent : L.boss || L.men ? GOLD : LEATHER, F);
     // fist closed round a grip that runs along z through (X, .80, 0)
     g.loft([{ c: [X, .892, 0], u: [0, 0, .03], v: [.024, 0, 0] }, { c: [X, .862, 0], u: [0, 0, .038], v: [.027, 0, 0] }, { c: [X + s * .012, .82, 0], u: [0, 0, .045], v: [.023, 0, 0] }, { c: [X + s * .02, .785, 0], u: [0, 0, .045], v: [.018, 0, 0] }], 6, S, Hn);
-    g.tube([[X + s * .022, .795, 0], [X + s * .014, .768, 0], [X - s * .012, .765, 0], [X - s * .026, .785, 0], [X - s * .02, .808, 0]], [.043, .043, .042, .041, .038], .012, 4, S, Hn, [0, 0, 1], { phase: PI / 4 });
-    g.bar([X - s * .008, .86, .03], [X - s * .022, .805, .046], [.013, .013], [.01, .01], S, Hn, 4);
+    if (!g.lod) g.tube([[X + s * .022, .795, 0], [X + s * .014, .768, 0], [X - s * .012, .765, 0], [X - s * .026, .785, 0], [X - s * .02, .808, 0]], [.043, .043, .042, .041, .038], .012, 4, S, Hn, [0, 0, 1], { phase: PI / 4 });
+    if (!g.lod) g.bar([X - s * .008, .86, .03], [X - s * .022, .805, .046], [.013, .013], [.01, .01], S, Hn, 4);
     const x = s * .1, wl = wLeg(s), K = s > 0 ? B.shinL : B.shinR, Ft = K + 1;
     g.lathe([[.95, .076, .09, x * .95], [.82, .085, .1, x * 1.04, .004], [.7, .074, .086, x * 1.02, .008], [.58, .058, .066, x, .006], [.505, .055, .06, x, .006], [.44, .053, .058, x, -.004], [.35, .055, .064, x * 1.02, -.014], [.24, .042, .047, x, -.006], [.15, .034, .039, x, 0], [.08, .036, .043, x, .002]], 9, L.sleeve ? (i, q) => ((i + (q >> 1)) % 2 ? RED : SAFF) : S, wl);
     if (!L.bow) { // greaves
       const gr = [[.545, .052, .06, .012], [.5, .063, .07, .012], [.4, .065, .068, .001], [.31, .062, .064, -.002], [.18, .045, .049, .004], [.105, .048, .057, .006]], ring = ([y, a, b, z]) => ({ c: [x * 1.01, y, z], u: [0, 0, b], v: [a, 0, 0], y }), f = (a, r) => 1 + .1 * bump(a, 0, .7);
-      g.loft(gr.map(ring), 8, i => i === 0 || i === 4 ? (L.gk ? GOLD : L.boss ? RED : GOLD) : L.accent, K, { open: 2, f }); g.lathe([[.4, .064, .08, x, -.01], [.38, .064, .08, x, -.01]], 8, LEATHER_D, K, { capA: false, capB: false });
+      g.loft(gr.map(ring), 8, i => i === 0 || i === 4 ? (L.gk ? GOLD : L.boss ? RED : GOLD) : L.accent, K, { open: 2, f }); if (!g.lod) g.lathe([[.4, .064, .08, x, -.01], [.38, .064, .08, x, -.01]], 8, LEATHER_D, K, { capA: false, capB: false });
     } else g.lathe([[.29, .056, .064, x, -.01], [.26, .056, .062, x, -.008], [.1, .042, .05, x]], 8, LEATHER, K);
     const zR = (z, y, rx, ry, dx = 0) => ({ c: [x + s * dx, y, z], u: [rx, 0, 0], v: [0, ry, 0] });
     g.loft([zR(-.066, .045, .022, .024), zR(-.045, .055, .035, .038), zR(.03, .05, .038, .036), zR(.11, .034, .045, .02, .004), zR(.175, .024, .03, .009, -.004)], 7, L.bow ? LEATHER : S, Ft);
-    g.loft([zR(-.08, .009, .024, .009), zR(-.05, .009, .042, .009), zR(.11, .009, .053, .009, .004), zR(.192, .009, .022, .009, -.004)], 6, LEATHER_D, Ft);
-    for (const [z, y, rx, ry] of [[.09, .037, .049, .027], [.0, .057, .041, .044]]) g.loft([zR(z - .012, y, rx, ry), zR(z + .012, y - .003, rx, ry)], 7, LEATHER, Ft);
+    if (g.lod < 2) g.loft([zR(-.08, .009, .024, .009), zR(-.05, .009, .042, .009), zR(.11, .009, .053, .009, .004), zR(.192, .009, .022, .009, -.004)], 6, LEATHER_D, Ft);
+    if (!g.lod) for (const [z, y, rx, ry] of [[.09, .037, .049, .027], [.0, .057, .041, .044]]) g.loft([zR(z - .012, y, rx, ry), zR(z + .012, y - .003, rx, ry)], 7, LEATHER, Ft);
   }
 }
 // ---------------------------------------------------------------- cloak: hangs from the shoulders on three bones
@@ -239,7 +244,7 @@ function shield(g, L) { // faces +z, rim in the plane z = 0
   g.loft([circ(R * .9, dome(R * .9)), circ(R * .62, dome(R * .62)), circ(R * .3, dome(R * .3)), circ(.004, dome(0))], n, face, w, { capA: false, capB: false });
   g.loft([circ(R * .885, .048), circ(R * .94, .044), circ(R, .03), circ(R, -.004), circ(R * .9, -.006)], n, L.rim, w, { capA: false, capB: false });
   g.loft([circ(R * .9, -.006), circ(R * .5, .045), circ(.004, .055)].reverse(), n, (i) => LEATHER, w, { capA: false, capB: false, inside: true });
-  for (const s of [-1, 1]) g.bar([s * .05 - .0, -.09, .02], [s * .05, .09, .02], [.012, .006], [.012, .006], BRONZE_D, w); // arm band
+  if (!g.lod) for (const s of [-1, 1]) g.bar([s * .05 - .0, -.09, .02], [s * .05, .09, .02], [.012, .006], [.012, .006], BRONZE_D, w); // arm band
   const z = r => dome(min(r, R * .99)) + .007, c = L.mark, k = R / .43, D = P => g.decal(P.map(([x, y]) => [x * k, y * k]), z, c, w), poly = (cx, cy, r, m, ph = 0) => Array.from({ length: m }, (_, i) => [cx + r * cos(i / m * 2 * PI + ph), cy + r * sin(i / m * 2 * PI + ph)]);
   if (L.device === 'sun') { const m = L.boss ? 16 : 12; D(poly(0, 0, .13, 12)); for (let i = 0; i < m; i++) { const a = i / m * 2 * PI, r = i % 2 ? .27 : .34, d = 1.9 / m; D([[cos(a - d) * .15, sin(a - d) * .15], [cos(a) * r, sin(a) * r], [cos(a + d) * .15, sin(a + d) * .15]]); } }
   else if (L.device === 'horse') D([[-.3, .0], [-.24, .09], [-.12, .1], [.02, .09], [.09, .16], [.13, .27], [.17, .33], [.18, .27], [.27, .19], [.26, .14], [.18, .16], [.16, .06], [.13, -.02], [.26, -.02], [.3, -.12], [.25, -.12], [.22, -.06], [.1, -.09], [.07, -.24], [.02, -.24], [.03, -.08], [-.12, -.07], [-.1, -.16], [-.17, -.26], [-.22, -.24], [-.17, -.15], [-.21, -.05], [-.27, -.03], [-.3, -.18], [-.35, -.16]]);
@@ -259,10 +264,19 @@ function bow(g, L) { // grip along y, string behind (-z); limbs bend on their ow
   g.tube([[-.13, 1.49, -.08], [-.135, 1.515, .0], [-.06, 1.4, .145], [.08, 1.22, .137], [.165, 1.1, .03], [.1, 1.08, -.12]], .018, .006, 4, LEATHER, wTorso, [1, 0, 0], { phase: PI / 4 });
 }
 
+/** a burning torch, held like a weapon: +Y up, origin at the fist */
+function torch(g, w) {
+  g.lathe([[-.24, .015], [.3, .02]], 6, WOOD, w); g.lathe([[.27, .03], [.34, .042], [.4, .034]], 7, 0x2a1a12, w);
+  g.lathe([[.34, .036], [.41, .062], [.5, .05, .05, .008], [.6, .028, .028, -.01, .008], [.72, .002, .002, .012]], 6, (i, s) => GLOW(i > 1 ? 0xff7a1a : s % 2 ? 0xffb038 : 0xffd877), w, { f: (a, r, i) => 1 + (i % 2 ? .16 : -.12) * cos(a * 3) });
+}
+let torchGeo = null;
+/** torch for a real soldier, as a plain mesh */
+export function torchGeometry() { if (!torchGeo) { const g = new Geo(); torch(g, 0); torchGeo = g.build(); torchGeo.deleteAttribute('skinIndex'); torchGeo.deleteAttribute('skinWeight'); } return torchGeo; }
+
 const cache = new Map();
-/** geometry of a look, built once */
-export function soldierGeometry(faction, role, v) {
-  const key = faction + role + v; let e = cache.get(key);
-  if (!e) { const L = lookOf(faction, role, v), g = new Geo(); seedN = 7 + v * 131; torso(g, L); head(g, L); limbs(g, L); if (L.cloak) cloak(g, L); if (L.shield) shield(g, L); if (L.weapon === 'spear') spear(g, L); else { sword(g, L); scabbard(g, L); } if (L.bow) bow(g, L); const geometry = g.build(); cache.set(key, e = { geometry, look: L, triangles: g.p.length / 9 }); }
+/** geometry of a look, built once. lod: see Geo; torch: carries a torch on the left instead of the shield */
+export function soldierGeometry(faction, role, v, lod = 0, withTorch = false) {
+  const key = [faction, role, v, lod, withTorch].join(); let e = cache.get(key);
+  if (!e) { const L = lookOf(faction, role, v), g = new Geo(lod); seedN = 7 + v * 131; torso(g, L); head(g, L); limbs(g, L); if (L.cloak) cloak(g, L); if (withTorch) torch(g, B.left); else if (L.shield) shield(g, L); if (L.weapon === 'spear') spear(g, L); else { sword(g, L); if (lod < 2) scabbard(g, L); } if (L.bow) bow(g, L); const geometry = g.build(); cache.set(key, e = { geometry, look: L, triangles: g.p.length / 9 }); }
   return e;
 }

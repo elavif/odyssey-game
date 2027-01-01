@@ -20,7 +20,7 @@ const ROLES = ['spearman', 'swordsman', 'spearman', 'archer', 'swordsman'];
 const SPOTS = [[0, 76], [0, 50], [0, 30], [-14, 8], [14, 8], [0, -24], [-33, -8], [33, -8], [-33, -30], [33, -30], [0, -40], [-33, 20], [28, 20], [-33, 48], [28, 48], [-20, 59], [18, 57], [-20, 36], [16, 45], [-33, -80], [33, -80], [0, -96]];
 
 export function createTroyGame({ army = null, scene, world, city, atmosphere, horse, nav, combat, missiles, villagers, intro, events, input, hero, hud }) {
-  const trojans = [], greeks = [], marker = new THREE.Vector3(), ctx = { hero, trojans, greeks, frozen: false, alarm: false, war: false }, queue = [];
+  const trojans = [], greeks = [], marker = new THREE.Vector3(), ctx = { hero, trojans, greeks, frozen: false, alarm: false, war: false, army }, queue = [];
   let clock = 0, seed = 1, stage = 'horse', time = 0, groups = [], gateOpen = 0, gateWant = 0, winch = 0, waveT = 0, floodT = 0, turning = false, quarry = null, helpT = 0, boss = null, won = false, total = 0;
 
   const game = {

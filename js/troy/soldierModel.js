@@ -1,7 +1,7 @@
 // Greek and Trojan warriors: one skinned mesh each, posed procedurally. Geometry: soldierModel-geo.js, poses: soldierModel-poses.js.
 import * as THREE from 'three';
 import { clamp, damp, lerp, smooth, wrapAngle } from '../core/physics.js';
-import { B, BIND, BIND_CLOAK, DIM, VARIANTS, soldierGeometry } from './soldierModel-geo.js';
+import { B, BIND, BIND_CLOAK, DIM, VARIANTS, soldierGeometry, torchGeometry } from './soldierModel-geo.js';
 import { CLS, CRAWL_TRAVEL, CLIMB_TRAVEL, DROP, F, HURT, JOLT, NP, STAND, climb, crawl, foot, mix, pose, put, sample } from './soldierModel-poses.js';
 
 export { CRAWL_TRAVEL, CLIMB_TRAVEL }; // metres of travel per cycle of 'crawl' and 'climb'
@@ -12,9 +12,11 @@ const FULL = new Set(['fall', 'downed', 'rise', 'die', 'sleep', 'wake', 'crawl',
 const BLEND = { die: .14, fall: .1, flinch: .06, block: .05, wake: .1, crawl: .3, climb: .3, sleep: .3 };
 
 // ---------------------------------------------------------------- one material for all; colour alpha = metal; a small own light keeps the colours of the sides readable at night
-function makeMaterial() {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 1 });
-  m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.86, .38, vColor.a);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vColor.a * .4;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * .075;'); };
+export function patchSoldierMaterial(s) {
+  s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float mtl = step(.75, vColor.a), flm = step(.25, vColor.a) * (1. - mtl); float roughnessFactor = mix(.86, .38, mtl);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mtl * .4;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * (.075 + 3.2 * flm);');
+}
+export function makeMaterial() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, metalness: 1 }); m.onBeforeCompile = patchSoldierMaterial;
   m.customProgramCacheKey = () => 'troy-soldier'; return m;
 }
 let shared = null; const material = () => shared || (shared = makeMaterial());
@@ -46,14 +48,15 @@ export function createSoldierModel({ faction = 'trojan', role = 'spearman', seed
   let h = Math.imul((Math.floor(seed) || 0) + 0x9e37, 0x85ebca6b) >>> 0; h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0; h = (h ^ (h >>> 16)) >>> 0;
   const { geometry, look, triangles } = soldierGeometry(faction, role, (abs(Math.floor(seed) || 0)) % VARIANTS[role]), boss = role === 'deiphobus', named = boss || role === 'menelaus';
   const size = boss ? 1.98 / 1.85 : role === 'menelaus' ? 1.03 : role === 'captain' ? 1.035 : .97 + .05 * ((h >>> 8 & 255) / 255), height = 1.85 * size;
-  const cls = look.weapon === 'spear' ? 'spear' : look.bow ? 'bow' : 'sword', P = CLS[cls], dieKey = 'die' + (h % 3), kneels = named || role === 'captain' || cls === 'bow' || (h >>> 4) % 3 !== 0;
+  const cls = look.weapon === 'spear' ? 'spear' : look.bow ? 'bow' : 'sword', P = CLS[cls], dieOwn = 'die' + (h % 3), kneels = named || role === 'captain' || cls === 'bow' || (h >>> 4) % 3 !== 0;
   const root = new THREE.Group(), scaler = new THREE.Group(), body = new THREE.Group(); root.add(scaler); scaler.add(body); scaler.scale.setScalar(size); root.name = `${faction} ${role}`;
   const bind = look.bow ? [...BIND, [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]] : look.cloak ? [...BIND, ...BIND_CLOAK] : BIND, bones = bind.map(p => { const b = new THREE.Bone(); b.position.set(...p); body.add(b); return b; });
   const ik = look.bow ? 'b' : look.cloak ? 'c' : 'n'; if (!inverses.has(ik)) inverses.set(ik, bind.map(p => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2])));
   const skeleton = new THREE.Skeleton(bones, inverses.get(ik)), mesh = new THREE.SkinnedMesh(geometry, material()); mesh.bind(skeleton, new THREE.Matrix4()); mesh.boundingSphere = new THREE.Sphere(V(0, 1.1, 0), 2.7); mesh.castShadow = mesh.receiveShadow = true; body.add(mesh);
+  let dieKey = dieOwn, torchOn = false, torchW = 0, torchMesh = null, torchQ = null, sneakS = 0, searchS = 0, lookS = 0, rallyS = 0;
   let own = null; // flash material, made on the first hit
 
-  let first = true, prevKey = '', prevT = 0, invT = 1, invLen = .15, phase = (h >>> 16 & 255) / 256, sp = 0, mvx = 0, mvz = 1, alertS = 1, guardS = 0, pitchS = 0, drawS = 0, aimW = 0, breath = (h >>> 3 & 255) / 40, yawRate = 0, yawPrev = 0, held = true, heldW = 1, swordOut = look.bow ? 0 : 1, still = false, turnW = 0;
+  let stride = 1, first = true, prevKey = '', prevT = 0, invT = 1, invLen = .15, phase = (h >>> 16 & 255) / 256, sp = 0, mvx = 0, mvz = 1, alertS = 1, guardS = 0, pitchS = 0, drawS = 0, aimW = 0, breath = (h >>> 3 & 255) / 40, yawRate = 0, yawPrev = 0, held = true, heldW = 1, swordOut = look.bow ? 0 : 1, still = false, turnW = 0;
   const cur = new Float32Array(STAND), off = new Float32Array(NP), hold = ((h >>> 20 & 255) / 255 - .5), muzzle = V(0, 1.4, .6);
   const J = { sL: V(), sR: V(), eL: V(), eR: V(), wL: V(), wR: V(), gL: V(), gR: V(), hL: V(), hR: V(), kL: V(), kR: V(), aL: V(), aR: V() };
   const hitSpheres = HIT.map(([part, r]) => ({ part, center: V(), r: r * size })), local = HIT.map(() => V());
@@ -89,7 +92,7 @@ export function createSoldierModel({ faction = 'trojan', role = 'spearman', seed
     leg(p, 18, 1, B.thighL, J.hL, J.kL, J.aL); leg(p, 24, -1, B.thighR, J.hR, J.kR, J.aR);
     // left arm: shield or bow
     vec(v4, p, 42).addScaledVector(CC, ab); vec(wd, p, 48).normalize(); const pull = clamp(p[57], 0, 1.05), lb = bones[B.left];
-    if (look.bow) { arm(J.sL, J.eL, J.wL, J.gL, B.armL, v4, vec(v2, p, 45), wd); basisQ(lq, wd, vec(v1, p, 51)); lb.position.copy(J.gL); lb.quaternion.copy(lq); }
+    if (look.bow || torchW > .5) { const tw = smooth(torchW); if (tw) { const gone = clamp(p[60], 0, 1); v3.set(.3 + .02 * sin(breath), -.06, .36).add(CC); v4.lerp(v3, tw * (1 - gone) * (action === 'sleep' ? 0 : 1)); wd.lerp(v3.set(.16, 1, .12), tw).normalize(); } arm(J.sL, J.eL, J.wL, J.gL, B.armL, v4, vec(v2, p, 45), wd); basisQ(lq, wd, vec(v1, p, 51)); lb.position.copy(J.gL); lb.quaternion.copy(lq); }
     else { // the forearm lies behind the shield, the grip axis along its plane
       const n = wd, ax = tp.copy(UP).addScaledVector(n, -n.y); if (ax.lengthSq() < .02) ax.set(0, 0, 1).addScaledVector(n, -n.z); const axn = end.copy(ax).normalize(), nx = n.x, ny = n.y, nz = n.z; v1.copy(axn); by.copy(v1);
       const gx = v1.x, gy = v1.y, gz = v1.z; armAxis.set(gx, gy, gz); arm(J.sL, J.eL, J.wL, J.gL, B.armL, v4, vec(v2, p, 45), armAxis); n.set(nx, ny, nz);
@@ -110,8 +113,9 @@ export function createSoldierModel({ faction = 'trojan', role = 'spearman', seed
       if (inHand < 1) { const w = smooth(inHand); wb.position.lerpVectors(sb.position, wb.position, w); wb.quaternion.slerpQuaternions(sb.quaternion, wq, w); }
       dropTo(wb, dr, 0, .035, smooth(p[59]) * smooth(inHand), false);
     } else { bones[B.scab].position.copy(hipP); if (heldW < .5) wb.scale.setScalar(1e-4); dropTo(wb, dr, 0, .03, smooth(p[59]), false); }
-    if (heldW < 1) { const st = look.bow ? STOW.bow : STOW.shield, w = smooth(heldW); v1.copy(st.p); if (look.cloak) v1.z -= .05; v1.applyQuaternion(qC).add(chP); q1.multiplyQuaternions(qC, st.q); lb.position.lerpVectors(v1, lb.position, w); lb.quaternion.slerpQuaternions(q1, lb.quaternion, w); }
-    dropTo(lb, dl, 0, look.bow ? .03 : .02, smooth(p[60]) * heldW, !look.bow);
+    if (torchMesh) { torchMesh.visible = torchW > .5 && heldW > .5; if (torchMesh.visible) { torchMesh.position.copy(J.gL); torchMesh.quaternion.copy(basisQ(q2, wT.copy(UP).applyQuaternion(lq), X1)); torchMesh.quaternion.multiply(q1.setFromAxisAngle(UP, Math.floor(breath * 9) * 2.4)); dropTo(torchMesh, dl, 0, .05, smooth(p[60]), false); } }
+    const hl = heldW * (1 - torchW); if (hl < 1) { const st = look.bow ? STOW.bow : STOW.shield, w = smooth(hl); v1.copy(st.p); if (look.cloak) v1.z -= .05; v1.applyQuaternion(qC).add(chP); q1.multiplyQuaternions(qC, st.q); lb.position.lerpVectors(v1, lb.position, w); lb.quaternion.slerpQuaternions(q1, lb.quaternion, w); }
+    dropTo(lb, dl, 0, look.bow ? .03 : .02, smooth(p[60]) * hl, !look.bow);
     if (look.bow) { // limbs bend back about the grip, the string follows the hand
       const w = clamp(p[56], 0, 1) * pull, U = bones[B.bowU], D = bones[B.bowD], S = bones[B.str], A = bones[B.arrow]; U.position.copy(lb.position); D.position.copy(lb.position);
       q1.setFromAxisAngle(v1.set(1, 0, 0), -.36 * w); U.quaternion.multiplyQuaternions(lb.quaternion, q1); q1.setFromAxisAngle(v1, .36 * w); D.quaternion.multiplyQuaternions(lb.quaternion, q1);
@@ -122,7 +126,7 @@ export function createSoldierModel({ faction = 'trojan', role = 'spearman', seed
     local[0].set(0, .12, .01).applyQuaternion(qHd).add(hdP); local[1].set(0, .09, 0).applyQuaternion(qC).add(chP); local[2].set(0, .04, 0).applyQuaternion(qH).add(hipP); local[3].lerpVectors(J.hL, J.kL, .62); local[4].lerpVectors(J.kL, J.aL, .55); local[5].lerpVectors(J.hR, J.kR, .62); local[6].lerpVectors(J.kR, J.aR, .55);
     if (look.cloak) cloakStep(dt);
   }
-  const armAxis = V(), rAxis = V(), V1 = V(), V2 = V(); let arrowOn = false;
+  const armAxis = V(), rAxis = V(), V1 = V(), V2 = V(), wT = V(), X1 = V(1, 0, 0); let arrowOn = false;
 
   // ---- cloak: three links hanging from the shoulders, in world space
   const C = look.cloak ? [V(), V(), V(), V()] : null, CO = look.cloak ? [V(), V(), V(), V()] : null, qB = Q(), qW = Q(), wPos = V(), mW = new THREE.Matrix4(); let cReady = false, cTime = 0;
@@ -164,6 +168,8 @@ export function createSoldierModel({ faction = 'trojan', role = 'spearman', seed
     const ml = hypot(mvx, mvz) || 1; mx = mvx / ml; mz = mvz / ml; sp = first ? speed : damp(sp, speed, 16, dt); const v = sp / size, moving = full ? 0 : smooth(v / .8), run = smooth((v - 2.4) / 2.2);
     const turn = s.turn || 0; yawRate = damp(yawRate, turn, 8, dt); turnW = damp(turnW, abs(turn) > .6 ? 1 : 0, 8, dt);
     alertS = first ? s.alert ?? 1 : damp(alertS, s.alert ?? 1, 5, dt); guardS = first ? s.guard || 0 : damp(guardS, s.guard || 0, 12, dt); pitchS = first ? s.aimPitch || 0 : damp(pitchS, s.aimPitch || 0, 14, dt); breath += dt * (1.4 + run * 2);
+    sneakS = first ? s.sneak || 0 : damp(sneakS, s.sneak || 0, 8, dt); searchS = first ? s.search || 0 : damp(searchS, action ? 0 : s.search || 0, 5, dt); lookS = first ? s.lookX || 0 : damp(lookS, action ? 0 : clamp(s.lookX || 0, -1.3, 1.3), 6, dt); rallyS = first ? s.rally || 0 : damp(rallyS, s.rally || 0, 6, dt); torchW = first ? (torchOn ? 1 : 0) : clamp(torchW + (torchOn ? dt : -dt) / .3, 0, 1);
+    if (action !== 'die') dieKey = dieOwn; else if (prevKey !== 'die') dieKey = s.dieKind === 'takedown' ? 'takedown' : dieOwn;
     const al = smooth(alertS), gu = smooth(guardS) * al, aim = look.bow && !action && s.draw > 0; aimW = damp(aimW, aim ? 1 : 0, 12, dt); if (aim) drawS = damp(drawS, s.draw, 25, dt); arrowOn = false;
     const wantSword = look.bow ? (action === 'slash' || action === 'heavy' || action === 'thrust' || action === 'bash') && t < .92 : true; swordOut = clamp(swordOut + (wantSword ? dt : -dt) / .2, 0, 1); if (first && !look.bow) swordOut = 1;
     let p = base;
@@ -173,7 +179,7 @@ export function createSoldierModel({ faction = 'trojan', role = 'spearman', seed
     }
     const wT = turnW * (1 - moving) * (full ? 0 : 1); if (wT > .01) { if (moving < .3) phase = (phase + dt * clamp(abs(yawRate) * .45, .9, 2.2)) % 1; for (const [i, u] of [[24, phase], [18, phase + .5]]) { const f = max(0, sin(2 * PI * u)); p[i + 1] += .07 * f * wT; p[i + 4] += .25 * f * wT; } }
     if (moving > .001) {
-      const duty = v < 3 ? lerp(.64, .5, clamp((v - 1) / 2, 0, 1)) : lerp(.5, .34, clamp((v - 3) / 3, 0, 1)), travel = lerp(.85, mz < 0 ? .62 : .85, abs(mz)) * lerp(1, .72, abs(mx)) * clamp(.42 + v * .26, .4, 1); phase = (phase + v * dt * duty / travel) % 1;
+      const duty = v < 3 ? lerp(.64, .5, clamp((v - 1) / 2, 0, 1)) : lerp(.5, .34, clamp((v - 3) / 3, 0, 1)), travel = lerp(.85, mz < 0 ? .62 : .85, abs(mz)) * lerp(1, .72, abs(mx)) * clamp(.42 + v * .26, .4, 1); stride = travel / duty; phase = (phase + v * dt / stride) % 1;
       let hy = Math.atan2(mx, mz); if (hy > PI / 2 + .2) hy -= PI; else if (hy < -PI / 2 - .2) hy += PI; hy = clamp(hy, -.8, .8) * lerp(.55, 1, run); const c1 = cos(2 * PI * phase), bob = lerp(.016, -.04, smooth((v - 2.4) / 2)) * cos(4 * PI * (phase - duty / 2)), up = lerp(.09, .3, run) * lerp(.6, 1, abs(mz)), fw = .5 + .5 * mz;
       foot(p, 24, phase, duty, travel, -1, hy, up, run * fw, mx, mz, moving); foot(p, 18, phase + .5, duty, travel, 1, hy, up, run * fw, mx, mz, moving);
       const lean = .03 + .17 * run, bank = clamp(-yawRate * v * .012, -.25, .25), fight = al * (1 - run); tmp.set(p);
@@ -183,6 +189,17 @@ export function createSoldierModel({ faction = 'trojan', role = 'spearman', seed
       if (look.bow) { put(tmp, 42, .36, -.44 - .02 * a, .16 - .1 * a); put(tmp, 48, .1, lerp(.8, .5, run), lerp(.6, .9, run)); put(tmp, 51, 1, -.1, -.1); } else { put(tmp, 42, lerp(.36, .3, run), lerp(-.46, -.24, run), lerp(.12, .26, run) - .07 * a); put(tmp, 48, lerp(1, .75, run), .08, lerp(.25, .7, run)); put(tmp, 45, .7, -.7, -.5); }
       if (gu > 0 && !look.bow) for (let i = 42; i < 51; i++) tmp[i] = lerp(tmp[i], P.guard[i], gu * .85); mix(p, tmp, calm, 30, 62); p[31] += .014 * c1 * fight * moving; p[43] -= .014 * c1 * fight * moving;
     }
+    if (!full && sneakS > .002) { // bent low: knees deep, back rounded, weapon and shield close
+      const k = sneakS, bp = 1 - .35 * moving; tmp.set(p); tmp[7] -= .3 * bp; tmp[8] -= .05; tmp[9] = .32; tmp[12] = .72 + .02 * sin(breath); tmp[13] *= .5; tmp[14] *= .5; tmp[15] = .12; if (moving < 1) { mix(tmp, P.ready, (1 - moving) * .999, 18, 30); tmp[23] = tmp[29] = .35; }
+      if (cls === 'spear') { put(tmp, 30, -.35, -.34, .06); put(tmp, 36, .03, .1, 1); tmp[54] = -.05; tmp[55] = 0; } else if (cls === 'sword') { put(tmp, 30, -.34, -.34, .1); put(tmp, 36, -.15, -.1, 1); put(tmp, 33, -.7, -.2, -.9); } else { put(tmp, 30, -.26, -.36, .22); }
+      if (look.bow) { put(tmp, 42, .34, -.32, .2); put(tmp, 48, .1, .35, .95); } else { put(tmp, 42, .25, -.26, .3); put(tmp, 48, .6, .05, .8); } mix(p, tmp, k, 0, 59);
+    }
+    if (rallyS > .002) { tmp.set(p); const w = .03 * sin(phase * 4 * PI); if (cls === 'spear') { put(tmp, 30, -.35, .4 + w, .1); put(tmp, 36, 0, .82, .55); tmp[54] = -.05; } else { put(tmp, 30, -.36, .44 + w, .08); put(tmp, 36, -.1, 1, .2); } put(tmp, 33, -1, .1, .1); tmp[55] = 0; mix(p, tmp, rallyS, 30, 42); mix(p, tmp, rallyS, 54, 56); }
+    if (searchS > .002) { // looks for somebody: weapon low in front, the whole upper body turns from side to side
+      const a = breath * .85, side = clamp(sin(a) * 1.5, -1, 1), k = searchS; tmp.set(p); tmp[12] = .2; tmp[13] = .5 * side - .1; tmp[15] = .1 + .12 * sin(a * 2.3); tmp[16] = .6 * side; tmp[17] = .05 * side; tmp[10] = lerp(p[10], .15 * side, 1 - moving); tmp[7] -= .03;
+      if (cls === 'spear') { put(tmp, 30, -.33, -.36, .14); put(tmp, 33, -.8, -.2, -.9); put(tmp, 36, .12 + .25 * side, -.22, 1); tmp[54] = -.1; tmp[55] = 0; } else if (cls === 'sword') { put(tmp, 30, -.3, -.32, .3); put(tmp, 36, .1 + .2 * side, -.1, 1); } mix(p, tmp, k, 6, 18); mix(p, tmp, k, 30, 42); mix(p, tmp, k, 54, 56);
+    }
+    if (abs(lookS) > .002) { p[16] += .62 * lookS; p[13] += .34 * lookS; p[10] += .1 * lookS * (1 - moving); }
     if (aimW > .002 && look.bow) { act.set(p); aimPose(act, clamp(pitchS, -1, 1), smooth(drawS * 1.8), drawS); mix(p, act, aimW, 12, 62); if (aim && aimW > .4) arrowOn = true; }
     if (action) {
       const a = act; let own = 1; // own: how much of the pose belongs to the action
@@ -220,7 +237,13 @@ export function createSoldierModel({ faction = 'trojan', role = 'spearman', seed
     getMuzzle(o) { root.updateWorldMatrix(true, false); return world(o, muzzle); },
     /** both ends of the weapon in world space, for trails */
     getBlade(a, b) { root.updateWorldMatrix(true, false); const w = bones[B.wpn], sp = look.weapon === 'spear'; world(a, v1.set(0, sp ? .85 : .1, 0).applyQuaternion(w.quaternion).add(w.position)); world(b, v1.set(0, sp ? SPEAR : .78, 0).applyQuaternion(w.quaternion).add(w.position)); },
-    setFlash(x) { if (x > .003) { if (!own) { own = makeMaterial(); own.emissive.setRGB(1, .6, .45); } own.emissiveIntensity = clamp(x, 0, 1) * .8; mesh.material = own; } else mesh.material = material(); },
+    setFlash(x) { if (x > .003) { if (!own) { own = makeMaterial(); own.emissive.setRGB(1, .6, .45); } own.emissiveIntensity = clamp(x, 0, 1) * .8; mesh.material = own; } else mesh.material = material(); if (torchMesh) torchMesh.material = mesh.material; },
+    /** a burning torch in the left hand; the shield (or bow) hangs on his back meanwhile. No light of its own. */
+    setTorch(b) { torchOn = !!b; if (first) torchW = torchOn ? 1 : 0; if (torchOn && !torchMesh) { torchMesh = new THREE.Mesh(torchGeometry(), mesh.material); torchMesh.castShadow = false; torchMesh.visible = false; body.add(torchMesh); } },
+    get torch() { return torchOn; }, get torchLit() { return !!torchMesh?.visible; },
+    /** middle of the torch's flame in world space */
+    getTorch(o) { root.updateWorldMatrix(true, false); return torchMesh ? world(o, v1.set(0, .5, 0).applyQuaternion(torchMesh.quaternion).add(torchMesh.position)) : world(o, hdP); },
+    gait: { get phase() { return phase; }, set phase(x) { phase = x; }, get stride() { return stride * size; } }, // metres per cycle; for baking the army
     setHeld(b) { held = !!b; if (first) heldW = held ? 1 : 0; },
     dispose() { root.removeFromParent(); skeleton.dispose(); own?.dispose(); own = null; },
     joints: J, bones, mesh, body, // for tests
@@ -232,6 +255,6 @@ export function createSoldierModel({ faction = 'trojan', role = 'spearman', seed
 /** Build all geometry ahead of the fight. With {renderer, scene, camera} the shader is compiled too. Returns the number of looks. */
 export function prewarmSoldierModels({ renderer, scene, camera } = {}) {
   let n = 0; for (const f of ['greek', 'trojan']) for (const r in VARIANTS) { if (f === 'greek' ? r === 'deiphobus' : r === 'menelaus') continue; for (let v = 0; v < VARIANTS[r]; v++, n++) soldierGeometry(f, r, v); }
-  if (renderer && scene && camera) { const m = createSoldierModel({}); scene.add(m.root); renderer.compile(scene, camera); m.dispose(); }
+  if (renderer && scene && camera) { const m = createSoldierModel({}); m.setTorch(true); m.animate({ speed: 0 }, 1); scene.add(m.root); renderer.compile(scene, camera); m.dispose(); }
   return n;
 }

@@ -193,7 +193,7 @@ export function createIntro({ scene, camera, input, events, world, hero, heroMod
       const t0 = j.at - j.warn, w = t - t0;
       if (w < 0) { if (t > 1.2) light(lerp(1.6, 0.1, t / t0), damp(torch.position.z, H.z + 0.6, 2, dt), 14); prompt(t > 1.4 && idle > 0.3 && H.z < LAST_Z - 0.1 ? 'W' : null, 'Hold to crawl'); }
       else {
-        if (w - dt < 0) { jabZ = H.z + (j.kind === 'ahead' ? 1.7 : 0.05); events.emit('intro:creak', { power: 0.35 }); }
+        if (w - dt < 0) { jabZ = H.z + (j.kind === 'ahead' ? 2.4 : 0.05); events.emit('intro:creak', { power: 0.35 }); }
         // once he has stopped, the scraping point comes toward him, so that the blow falls right before his face
         if (j.kind === 'ahead' && H.v < 0.25 && w < j.warn - 0.1) jabZ = Math.max(jabZ - 1.4 * dt, Math.min(jabZ, H.z + 0.88));
         light(0.05, jabZ, 10 + 22 * clamp(w / j.warn, 0, 1)); spears.scrape(jabZ, w, j.warn);

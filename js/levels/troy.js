@@ -5,6 +5,7 @@ import { createHorse } from '../troy/horse.js';
 import { createIntro } from '../troy/intro.js';
 import { createSoldierModel, prewarmSoldierModels } from '../troy/soldierModel.js';
 import { createTroyNav } from '../troy/nav.js';
+import { createArmy } from '../troy/army.js';
 import { createMissiles } from '../troy/missiles.js';
 import { createVillagers, prewarmVillagerModels } from '../troy/villagers.js';
 import { createHero } from '../hero/hero.js';
@@ -22,12 +23,13 @@ export function createLevel({ scene, renderer, camera, events, input, model, hud
   prewarmSoldierModels(); prewarmVillagerModels();
   const missiles = createMissiles({ scene, world, events });
   const villagers = createVillagers({ scene, world, events, nav, city });
+  const army = createArmy({ scene, world, events, camera, avoid: () => [...game.trojans, ...game.greeks, ...villagers.list] });
   const intro = createIntro({ scene, camera, input, events, world, hero, heroModel: model, horse, atmosphere, hud,
     makeSoldier: (role, seed) => createSoldierModel({ faction: 'greek', role, seed }) });
-  const game = createTroyGame({ scene, world, city, atmosphere, horse, nav, combat, missiles, villagers, intro, events, input, hero, hud });
+  const game = createTroyGame({ army, scene, world, city, atmosphere, horse, nav, combat, missiles, villagers, intro, events, input, hero, hud });
   combat.setActors(hero, game.trojans);
   return {
-    id: 'troy', world, hero, combat, game, enemies: game.trojans, greeks: game.greeks, intro, city, atmosphere, horse, villagers, nav, missiles,
+    id: 'troy', world, hero, combat, game, enemies: game.trojans, greeks: game.greeks, intro, city, atmosphere, horse, villagers, nav, missiles, army,
     get heroFree() { return !intro.active; },
     begin: () => game.begin(), restart: () => game.restart(),
     get deathText() { return game.war ? 'Troy still stands, and your men are fighting without you.' : 'The gate is still shut, and the army is still waiting outside.'; },
