@@ -17,7 +17,7 @@ export class Track {
   constructor(sec) { this.n = sec * SR | 0; this.dry = [new Float32Array(this.n), new Float32Array(this.n)]; this.wet = [new Float32Array(this.n), new Float32Array(this.n)]; }
   /** t seconds, note (midi or name; semitone shift for drums), len seconds (null: let it ring) */
   play(ins, t, note, { len = null, g = 1, pan = 0, send = 0.25, a = 0.002, rel = 0.15, skip = 0, loose = 0.006, width = 0.6, low = 0, take = null } = {}) {
-    const s = take || ins.pick(note === null ? 0 : m(note)), semis = s.k === null ? (note || 0) : m(note) - s.k, step = s.w.sr / SR * 2 ** (semis / 12), [L, R] = s.w.ch; t += (rand() - 0.5) * 2 * loose; g *= s.g * (0.94 + rand() * 0.12);
+    const s = take || ins.pick(note === null ? 0 : m(note)), semis = s.k === null ? (note || 0) : m(note) - s.k, step = s.w.sr / SR * 2 ** (semis / 12), [L, R] = s.w.ch; t = Math.max(0.001, t + (rand() - 0.5) * 2 * loose); g *= s.g * (0.94 + rand() * 0.12);
     const i0 = Math.round(t * SR), N = Math.min(len === null ? 1e9 : (len + rel) * SR | 0, (L.length - s.w.on - skip * s.w.sr - 3) / step | 0), A = a * SR, E = len === null ? N - 0.02 * SR : len * SR, Z = N - E, gl = Math.cos((pan + 1) * Math.PI / 4) * 1.41 * g, gr = Math.sin((pan + 1) * Math.PI / 4) * 1.41 * g, k = low ? 1 - Math.exp(-6.283 * low / SR) : 1; let p = s.w.on + skip * s.w.sr, yl = 0, yr = 0;
     for (let i = 0; i < N; i++, p += step) {
       const j = p | 0, f = p - j; let l = cub(L, j, f), r = cub(R, j, f); const md = (l + r) / 2; l = md + (l - md) * width; r = md + (r - md) * width; if (low) { yl += k * (l - yl); yr += k * (r - yr); l = yl; r = yr; }

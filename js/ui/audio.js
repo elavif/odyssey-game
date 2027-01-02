@@ -8,7 +8,7 @@ const MAX_VOICES = 30;
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 export function createAudio({ events, camera, context = null, lookahead = 0.18 }) {
-  let ctx = null, bus, wet, master, white, brown, sounds = null, music = null, score = null, muted = false, volume = 0.8, beds = null;
+  let ctx = null, bus, wet, master, final, white, brown, sounds = null, music = null, score = null, muted = false, volume = 0.8, beds = null;
   const voices = [], last = {}, aggro = new Set();
   let level = 'telepylos', inside = false, stage = 0, alarm = false, troy = null, timberT = 3, bedT = 0, cryT = 14, quiet = false, sneaking = false, tension = 0, beatRate = 0, beatUntil = 0, nextHeart = 0, spotted = null, hush = null; const strides = new WeakMap();
   let begun = false, fight = 0, calmT = 0, heldT = 0, sting = 0, whistle = null;
@@ -26,7 +26,9 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     const pre = ctx.createGain(); pre.gain.value = 0.5; // the shaper reads -1..1, so this leaves headroom of 2 before it flattens
     const clip = ctx.createWaveShaper(), cc = new Float32Array(2049); for (let i = 0; i < 2049; i++) cc[i] = Math.tanh((i / 1024 - 1) * 2) * 0.98; clip.curve = cc;
     master = ctx.createGain(); master.gain.value = muted ? 0 : volume;
-    bus.connect(comp).connect(pre).connect(clip).connect(master).connect(ctx.destination);
+    // the last step: where music and blows together would be too loud, the peaks are rounded off instead of crackling
+    final = ctx.createWaveShaper(); const room = ctx.createGain(), lc = new Float32Array(4097); room.gain.value = 0.4; for (let i = 0; i < 4097; i++) { const x = (i / 2048 - 1) * 2.5, a = Math.abs(x); lc[i] = a < 0.65 ? x : Math.sign(x) * (0.65 + 0.33 * Math.tanh((a - 0.65) / 0.33)); } final.curve = lc; master.connect(room).connect(final).connect(ctx.destination);
+    bus.connect(comp).connect(pre).connect(clip).connect(master);
     // echo from the cliffs
     const ir = ctx.createBuffer(2, sr * 1.9 | 0, sr);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, k = 0.55 - 0.42 * Math.min(1, t); lp += k * ((Math.random() * 2 - 1) - lp); d[i] = t < 0.035 ? 0 : lp * Math.exp(-t * 3.1); } }
@@ -200,6 +202,7 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
   on('intro:land', () => { const v = voice('land', { dur: 1, prio: 5, gap: 0.2, gain: 0.6, echo: 0.08 }); if (v) { hit(v, 'step', 1, { rate: 0.8 }); hit(v, 'fallsoft', 0.6, { at: 0.03 }); } });
   events.on('troy:stage', ({ stage: n, name }) => {
     stage = n | 0; if (!stage && name !== 'gate') alarm = false; bedT = 0; beatUntil = 0; spotted = null;
+    if (ctx && (name === 'back' || name === 'gate')) music.prepare('sack');
     if (ctx && stage > 0 && (name === 'streets' || name === 'market' || name === 'court')) { if (warCry('greek', { gain: 0.5, at: 1, far: 2600, echo: 0.6 })) cryT = rnd(14, 22); }
   });
   events.on('ui:inside', ({ on: v }) => { setInside(!!v); });
@@ -238,8 +241,10 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     want = live ? Math.min(1, want) : 0;
     fight += (want - fight) * (1 - Math.exp(-dt * (want > fight ? 0.9 : 0.16))); if (!want && fight < 0.02) fight = 0; sting -= dt; heldT -= dt;
     score.gain.setTargetAtTime(live ? (sting > 0 ? 0.35 : 0.9) : 0.25, ctx.currentTime, sting > 0 ? 0.15 : 0.9); // it steps back while a short piece plays
-    if (fight > 0.06) { calmT = 0; if (heldT <= 0) { heldT = 0.4; const part = (a, b) => Math.round(Math.max(0, Math.min(1, (fight - a) / (b - a))) * 20) / 20; music.set('battle', [0.35 + 0.65 * part(0, 0.3), part(0.12, 0.4), part(0.3, 0.68)], 2); } }
-    else { calmT += dt; const at = level === 'telepylos' || game?.stage === 'free'; if (at && calmT > 5) music.set('home', [0.5], 4); else if (music.playing === 'battle' || !at) music.set(null, [], 3); }
+    if (war && live) { calmT = 0; if (heldT <= 0) { heldT = 0.4; const near = Math.round(Math.max(0, Math.min(1, (fight - 0.36) / 0.24)) * 20) / 20; music.set('sack', [1, 0.8 + 0.2 * near, 0.45 + 0.55 * near], music.playing === 'sack' ? 2 : 0.15); } } // the gates are open
+    else if (war) { /* he is dead: it goes on, softly, until he rises */ }
+    else if (fight > 0.06) { calmT = 0; if (heldT <= 0) { heldT = 0.4; const part = (a, b) => Math.round(Math.max(0, Math.min(1, (fight - a) / (b - a))) * 20) / 20; music.set('battle', [0.35 + 0.65 * part(0, 0.3), part(0.12, 0.4), part(0.3, 0.68)], 2); } }
+    else { calmT += dt; const at = level === 'telepylos' || game?.stage === 'free'; if (at && calmT > 5) music.set('home', [0.5], 4); else if (music.playing !== 'home' || !at) music.set(null, [], 3); }
     music.update(dt);
   }
 
@@ -325,5 +330,5 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     if (ctx.state === 'suspended') ctx.resume?.()?.catch?.(() => {});
   }
   if (context) init(context);
-  return { unlock, title, get music() { return music; }, get sounds() { return sounds; }, get fight() { return fight; }, get out() { return master; }, setMuted, get muted() { return muted; }, update, startBeds, soloVoices() { if (troy) { troy.shell.disconnect(); troy.breath.disconnect(); troy.far.disconnect(); } }, get voiceCount() { return voices.length; }, count: group => voices.reduce((n, v) => n + (v.group === group), 0) };
+  return { unlock, title, get music() { return music; }, get sounds() { return sounds; }, get fight() { return fight; }, get out() { return final; }, setMuted, get muted() { return muted; }, update, startBeds, soloVoices() { if (troy) { troy.shell.disconnect(); troy.breath.disconnect(); troy.far.disconnect(); } }, get voiceCount() { return voices.length; }, count: group => voices.reduce((n, v) => n + (v.group === group), 0) };
 }

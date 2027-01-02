@@ -54,6 +54,49 @@ if (want('battle')) {
   const H = room(1.7, { bright: 0.6 }), st = [[D, 0.6], [R, 0.55], [M, 0.75]].map(([x, k]) => wrap(cutLow(x.hall(H, k)), L)); st.forEach((x, i) => level([x], [-20.5, -23, -21.5][i])); ['drums', 'strings', 'melody'].forEach((n, i) => save('battle-' + n, again(st[i])));
 }
 
+// ---- "The gates are open": the same theme and the same seven beats, a third faster. Low strings gallop, played so hard that they growl; blades are struck in time.
+if (want('sack')) {
+  seed(23); const u = 0.15, bar = 7 * u, bars = 64, L = bars * bar, t = (b, k = 0) => (b * 7 + k) * u, D = new Track(L + 5), R = new Track(L + 5), G = new Track(L + 5), M = new Track(L + 5);
+  const high = drum(/tenor_higher__tenorH_(ff|fff)_/), crash = drum(/susp_hit_(hardmall_fff|metal_2_fff)/), blade = instrument(dir + '/oga/w', /^metal-(1[0-5]|1[89]|2[1-3]|29|31)/), shaft = instrument(dir + '/oga/w', /^haft-(0[0-3]|1[56]|2[01])/), violin = instrument(V, /VlnEns_susVib_([A-G])(s?)(\d)_v\d/, up);
+  const sec = b => b < 8 ? 'in' : b < 24 ? 'A' : b < 32 ? 'B' : b < 40 ? 'break' : b < 56 ? 'slow' : 'end', from = { in: 0, A: 8, B: 24, break: 32, slow: 40, end: 56 };
+  const rootsA = ['D', 'D', 'C', 'D', 'D', 'F', 'Eb', 'D'], rootsB = ['Bb', 'F', 'Eb', 'D', 'Bb', 'C', 'Eb', 'D'], root = b => sec(b) === 'B' ? rootsB[b % 8] : sec(b) === 'slow' ? rootsA[(b - 40) >> 1] : sec(b) === 'in' || sec(b) === 'break' ? ['D', 'D', 'D', 'Eb'][b % 4] : rootsA[b % 8];
+  for (let b = 0; b < bars; b++) {
+    const s = sec(b), first = from[s] === b, last = b % 8 === 7, big = s === 'B' || s === 'slow' || s === 'end' || b >= 16 && s === 'A', p = { send: 0.24, loose: 0.004 };
+    // drums: three great strokes in every bar, and running hands between them
+    for (const [k, g] of [[0, 1.25], [3, 0.85], [5, 0.95]]) { D.play(k ? thud : boom, t(b, k), k ? 0 : -1, { ...p, g, len: 0.5, rel: 0.3 }); D.play(skin, t(b, k), -3, { ...p, g: 0.85 * g, pan: -0.2 }); D.play(tenor, t(b, k), -2, { ...p, g: 0.6 * g, pan: 0.25 }); }
+    if (big || s === 'break') D.play(thud, t(b, 2), 2, { ...p, g: 0.5 });
+    for (let k = 0; k < 7; k += 0.5) { if ([0, 3, 5].includes(k)) continue; const off = k % 1 > 0; if (off && !big && s !== 'break' && ![1.5, 4.5, 6.5].includes(k)) continue; D.play(off ? high : k % 2 ? stick : high, t(b, k), off ? 1 : -1, { ...p, g: (off ? 0.24 : 0.4) * (0.8 + rand() * 0.4), pan: off ? 0.5 : -0.45 }); }
+    // blades on the second and third stroke, spear shafts on shields
+    if (s !== 'in' || b >= 4) { D.play(blade, t(b, 5), -5, { ...p, g: big ? 0.3 : 0.22, pan: 0.35, low: 8000, send: 0.4 }); if (b % 2) D.play(blade, t(b, 3), -7, { ...p, g: 0.2, pan: -0.4, low: 7000, send: 0.4 }); } D.play(shaft, t(b, 3), -5, { ...p, g: 0.34, pan: -0.5 });
+    if (s === 'break') for (const k of [1, 2.5, 4, 6]) D.play(shaft, t(b, k), -3, { ...p, g: 0.3, pan: k % 2 ? 0.6 : -0.6 });
+    if (last) for (let k = 3; k < 7; k += 0.5) { D.play(k % 1 ? high : tenor, t(b, k), -3 + k * 0.5, { ...p, g: 0.3 + 0.1 * k, pan: k % 1 ? 0.4 : -0.4 }); if (k >= 5) D.play(skin, t(b, k), 0, { ...p, g: 0.6 }); }
+    if (first) { D.play(crash, t(b), -2, { g: 0.3, send: 0.5, len: 2.4, rel: 1.2, pan: 0.15 }); D.play(boom, t(b), -5, { ...p, g: 1.1 }); }
+    // the gallop: long, short-short, long
+    const q = root(b), r = m(q + (q === 'Bb' ? 1 : 2)), half = q === 'D' ? r + 1 : r + 2;
+    const run = [[0, r, 1], [1, r, 0.55], [1.5, r, 0.55], [2, b % 2 ? r + 12 : r, 0.75], [3, r, 0.95], [4, r, 0.55], [4.5, r, 0.55], [5, b % 4 === 3 ? r + 6 : half, 1], [6, r, 0.6], [6.5, r, 0.6]];
+    for (const [k, n, g] of run) { const d = { len: (k % 1 || [1, 4, 6].includes(k) ? 0.36 : 0.8) * u, rel: 0.05, loose: 0.003 }; G.play(cello, t(b, k), n, { ...d, a: 0.008, skip: 0.14, g, pan: -0.25, send: 0 }); G.play(harp, t(b, k), n, { ...d, len: 0.9 * u, g: 1.1 * g, pan: 0.2, send: 0 }); R.play(harp, t(b, k), n, { ...d, len: 1.4 * u, g: 0.8 * g, pan: -0.2, send: 0.15 }); }
+    R.play(bass, t(b), r < 38 ? r : r - 12, { len: bar - 0.06, a: 0.02, rel: 0.1, g: 0.6, low: 900, send: 0.1 });
+    // violas saw away above; in the break everything creeps upward by half steps
+    if (s === 'break') { const n = 62 + (b - 32), g = 0.3 + 0.06 * (b - 32); for (const [x, w] of [[n - 12, 1], [n - 11, 0.5]]) R.play(trem, t(b), x, { len: bar, a: 0.03, rel: 0.12, g: g * w, pan: 0.3, send: 0.3 }); for (let k = 0; k < 7; k += 0.5) R.play(viola, t(b, k), n, { len: 0.34 * u, a: 0.008, rel: 0.05, skip: 0.16, g: g * ([0, 3, 5].includes(k) ? 1.3 : 0.7), pan: 0.4, send: 0.3 }); }
+    else if (big) { const c = { D: [62, 69], C: [60, 67], F: [60, 65], Eb: [63, 70], Bb: [62, 65] }[q]; for (let k = 0; k < 7; k += 0.5) R.play(viola, t(b, k), c[[0, 3, 5].includes(k) ? 1 : 0] + (k === 2.5 || k === 6.5 ? 1 : 0), { len: 0.34 * u, a: 0.008, rel: 0.05, skip: 0.16, g: [0, 3, 5].includes(k) ? 0.5 : 0.27, pan: 0.45, send: 0.25 }); }
+    // the lyre, struck like a weapon
+    if (s !== 'break') { const c = { D: [62, 69, 74], C: [60, 67, 72], F: [65, 69, 72], Eb: [63, 70, 75], Bb: [62, 65, 70] }[q]; for (const k of big ? [0, 3, 5] : [3, 5]) c.forEach((n, i) => M.play(lyre, t(b, k) + i * 0.008, n, { len: 1.5 * u, rel: 0.2, g: 0.36, pan: 0.4, send: 0.25, loose: 0.003 })); }
+  }
+  const A = 'D4:3 A3:2 D4:2 | F4:3 Eb4:2 D4:2 | C4:3 E4:2 C4:2 | D4:6 -:1 | D4:3 F4:2 G4:2 | A4:3 G4:2 F4:2 | G4:3 F4:2 Eb4:2 | D4:6 -:1', B = 'Bb4:3 A4:2 G4:2 | A4:5 F4:2 | G4:3 F4:2 Eb4:2 | F4:3 D4:4 | Bb4:3 A4:2 Bb4:2 | C5:5 G4:2 | Bb4:3 G4:2 Eb4:2 | D4:5 -:2', oct = (x, n = 1) => x.replace(/(\D)(\d):/g, (_, a, o) => a + (+o + n) + ':');
+  const h = { a: 0.018, rel: 0.1, pan: -0.1, send: 0.45, hold: 0.86 }, v = { a: 0.02, rel: 0.1, send: 0.4, hold: 0.94, skip: 0.06 }, low = { a: 0.015, rel: 0.08, pan: -0.4, send: 0.3, hold: 0.9, skip: 0.1 };
+  const sing = (b, x, unit, k) => { M.line(horn, t(b), unit, x, { ...h, g: 1.05 * k }); M.line(horn, t(b), unit, oct(x, -1), { ...h, pan: -0.35, g: 0.8 * k }); M.line(cello, t(b), unit, oct(x, -1), { ...low, g: 0.5 * k }); };
+  for (const b of [2, 6]) for (const n of ['D3', 'D4', 'Eb4']) M.play(horn, t(b + 1, 3), n, { len: 3.4 * u, a: 0.02, rel: 0.12, g: n === 'Eb4' ? 0.6 : 0.85, send: 0.5 }); // the signal
+  sing(8, A, u, 0.95); sing(16, A, u, 1); M.line(violin, t(16), u, oct(A), { ...v, pan: 0.35, g: 0.6 }); M.line(viola, t(16), u, oct(A), { ...v, pan: 0.5, g: 0.35 });
+  sing(24, B, u, 0.95); M.line(violin, t(24), u, oct(B), { ...v, pan: 0.35, g: 0.6 });
+  for (let b = 34; b < 40; b += 2) for (const n of [50, 56 + (b - 34) / 2, 62 + (b - 34) / 2]) M.play(horn, t(b, 0), n, { len: 2.6 * u, a: 0.015, rel: 0.12, g: 0.7 + (b - 34) * 0.06, send: 0.5 }); // stabs, nearer each time
+  sing(40, A, 2 * u, 1.1); M.line(violin, t(40), 2 * u, oct(A), { ...v, pan: 0.35, g: 0.62 }); M.line(viola, t(40), 2 * u, oct(A).replace(/D5/g, 'A4').replace(/F5/g, 'D5').replace(/C5/g, 'G4'), { ...v, pan: 0.5, g: 0.35 });
+  sing(56, A, u, 1.1); M.line(violin, t(56), u, oct(A), { ...v, pan: 0.35, g: 0.7 }); M.line(viola, t(56), u, oct(A), { ...v, pan: 0.5, g: 0.45 });
+  // the growl: overdriven, without the lowest and the sharpest part
+  let top = 0, n = 0; for (const c of G.dry) for (let i = 0; i < c.length; i += 5) { top += c[i] * c[i]; n++; } const k = 3.2 / Math.sqrt(top / n); for (const c of G.dry) { let y = 0, y2 = 0, lo = 0; for (let i = 0; i < c.length; i++) { lo += 0.011 * (c[i] - lo); const d = Math.tanh((c[i] - lo) * k + 0.25) - 0.245; y += 0.36 * (d - y); y2 += 0.36 * (y - y2); c[i] = y2; } } cutLow(G.dry, 70);
+  const H = room(1.3, { bright: 0.6 }), rr = x => { let s = 0; for (const c of x) for (let i = 0; i < c.length; i += 5) s += c[i] * c[i]; return Math.sqrt(s); }, rh = R.hall(H, 0.5), kg = 0.75 * rr(rh) / rr(G.dry); rh.forEach((c, ci) => { for (let i = 0; i < c.length; i++) c[i] += G.dry[ci][i] * kg; });
+  const st = [D.hall(H, 0.5), rh, M.hall(H, 0.7)].map(x => wrap(cutLow(x), L)); st.forEach((x, i) => level([x], [-19.5, -21.5, -20][i])); ['drums', 'strings', 'melody'].forEach((n, i) => save('sack-' + n, again(st[i])));
+}
+
 // ---- short pieces
 const H2 = want('level') || want('fall') || want('wave') || want('helen') ? room(2.6, { bright: 0.5 }) : null;
 function short(n, sec, db, fn) { if (!want(n)) return; seed(n.length * 7); const T = new Track(sec); fn(T); const x = cutLow(T.hall(H2, 0.9)); const N = x[0].length; for (const c of x) for (let i = 0; i < 44100; i++) c[N - 1 - i] *= i / 44100; level([x], db); save(n, x); }

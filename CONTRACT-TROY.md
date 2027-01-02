@@ -134,3 +134,4 @@ intro:helen {} | intro:jab {} | intro:heart {rate} | intro:caught {}
 - audio/sfx/NAMEn.m4a are played by js/ui/samples.js (`TAKES` is written by tools/sound/pack.sh); in audio.js `hit(voice, name, gain, {at, rate, low})`. audio/music/*.m4a are played by js/ui/music.js in layers; `direct()` in audio.js decides which, from the living enemies near the hero.
 - Make them again: tools/sound/cut.mjs, sfx.mjs, score.mjs (the notes), pack.sh. tools/sound/listen.html plays everything.
 - No single human voice, no breathing, no whispers, no synthetic plucked strings: the user found them grating.
+- Music: `battle` is the game's ordinary fighting music (Telepylos, the alarm in Troy). `sack` (same theme, faster, overdriven strings) plays from the moment the gates are open (`game.war`) until the stage `free`; its three layers never fall silent, and grow when enemies are near.
