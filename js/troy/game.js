@@ -10,13 +10,20 @@ import { createTricks } from './tricks.js';
 
 const MAX_TROJANS = 28, MAX_GREEKS = 36;
 const WINCH_TIME = 6, WAVE_EVERY = 4, WAVE_MAX = 24;
-const STAGES = ['horse', 'sneak', 'back', 'gate', 'streets', 'market', 'court', 'free'], atWar = name => STAGES.indexOf(name) >= STAGES.indexOf('streets');
-const NIGHT = ['sneak', 'back', 'gate'], ARROWS = 4;      // sneak: to the market for the handle of the winch; back: to the gate with it
+const STAGES = ['horse', 'scout', 'sneak', 'back', 'gate', 'streets', 'market', 'court', 'free'], atWar = name => STAGES.indexOf(name) >= STAGES.indexOf('streets');
+const NIGHT = ['scout', 'sneak', 'back', 'gate'], ARROWS = 4;   // scout: to the gate, where the guards talk about the handle; sneak: to the market for it; back: to the gate with it
+// What the two men at the gate say. Once the second line is spoken Odysseus knows enough.
+const TALK = [
+  ['A guard at the gate', 'The captain has taken the handle off the winch. Nobody can open this gate tonight, not even us.', 5.5],
+  ['The other guard', 'I know. He wears it on his belt. He is up in the market, in the north of the city, drinking with his friends.', 6],
+  ['A guard at the gate', 'The whole city is drinking tonight, and we stand here with dry mouths.', 5],
+  ['The other guard', 'If somebody put a jar of wine in front of me now, I would not ask who brought it.', 5.5],
+];
 const START = { // where the player stands when a stage is entered directly (after a death or from the sandbox)
-  sneak: { x: 0, z: 9, yaw: Math.PI }, back: { x: -28.5, z: -81.5, yaw: -Math.PI / 2 }, gate: { x: 20, z: 57.5, yaw: -Math.PI / 2 }, streets: { x: 0, z: 30, yaw: Math.PI },
+  scout: { x: 0, z: 9, yaw: 0 }, sneak: { x: 20, z: 57.5, yaw: -Math.PI / 2 }, back: { x: -28.5, z: -81.5, yaw: -Math.PI / 2 }, gate: { x: 20, z: 57.5, yaw: -Math.PI / 2 }, streets: { x: 0, z: 30, yaw: Math.PI },
   market: { x: 0, z: -54, yaw: Math.PI }, court: { x: 0, z: -94, yaw: Math.PI }, free: { x: 0, z: -64, yaw: Math.PI },
 };
-const FIRE = { horse: 0, sneak: 0, back: 0, gate: 0, streets: 1, market: 2, court: 2, free: 2 };
+const FIRE = { horse: 0, scout: 0, sneak: 0, back: 0, gate: 0, streets: 1, market: 2, court: 2, free: 2 };
 // The men who came in the horse with him. The old stories know what became of most of them, so those draw back before they are killed.
 // The other three may fall, each in his own part of the battle; whoever has fallen does not come back after a retry.
 const HORSE_MEN = [
@@ -37,7 +44,7 @@ const SPOTS = [[0, 76], [0, 50], [0, 30], [-14, 8], [14, 8], [0, -24], [-33, -8]
 export function createTroyGame({ army = null, scene, world, city, atmosphere, horse, nav, combat, missiles, villagers, intro, events, input, hero, hud, camera }) {
   const trojans = [], greeks = [], marker = new THREE.Vector3(), ctx = { hero, trojans, greeks, frozen: false, alarm: false, war: false, army }, queue = [];
   const tricks = createTricks({ scene, world, camera, events, input, hero, trojans, nav });
-  let captain = null, missT = -1, warned = false, found = 0, hintT = 6, sayT = 0; const told = new Set();
+  let captain = null, missT = -1, warned = false, found = 0, hintT = 6, talkers = [], line = 0, lineT = 0, half = false; const told = new Set();
   const fallen = new Set(); let greekDead = 0;
   let clock = 0, litterT = 0, litterDark = false, townDead = 0, townByHero = 0, pleas = 0, pleaAt = 0, bossHp = 1e9, slain = 0, slainStage = '', seed = 1, stage = 'horse', time = 0, groups = [], gateOpen = 0, gateWant = 0, winch = 0, waveT = 0, floodT = 0, turning = false, quarry = null, helpT = 0, boss = null, won = false, total = 0;
 
@@ -50,7 +57,7 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
     get exposure() { if (hero.sneaking && lightAt(hero.position.x, hero.position.z) < 0.25 && Math.hypot(hero.velocity.x, hero.velocity.z) < 0.3) return 0.02; return Math.min(1, lightAt(hero.position.x, hero.position.z) * (hero.sneaking ? 0.6 : 1) + (hero.sneaking ? 0 : 0.15) + Math.min(0.25, hero.noise / 48)); },
     get takedownTarget() { return quarry; },
     begin() { enter('horse', true); },
-    restart() { enter(stage === 'horse' ? 'sneak' : stage, true); },
+    restart() { enter(stage === 'horse' ? 'scout' : stage, true); },
     update,
     sandbox: {
       aiFrozen: false,
@@ -136,10 +143,10 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
       if (name === 'horse') {
         townDead = townByHero = greekDead = 0; fallen.clear(); told.clear();
         atmosphere.setStage(0, true); setObjective(null); hud.setMode?.('intro');
-        intro.start(() => { for (const m of intro.men || []) addKnown(m.name, m.x, m.z, m.yaw); if (!greeks.length) menAtHorse(); enter('sneak'); });
+        intro.start(() => { for (const m of intro.men || []) addKnown(m.name, m.x, m.z, m.yaw); if (!greeks.length) menAtHorse(); enter('scout'); });
         return;
       }
-      const s = START[name]; hero.respawn(s); horse.setInteriorVisible(false); horse.setExteriorVisible(true); horse.setHatch(1); atmosphere.setInside(false, true); hud.setMode?.('play');
+      if (before !== name) half = false; const s = name === 'sneak' && half ? START.scout : START[name]; hero.respawn(s); horse.setInteriorVisible(false); horse.setExteriorVisible(true); horse.setHatch(1); atmosphere.setInside(false, true); hud.setMode?.('play');
       if (!gateWant) menAtHorse(); else for (const k of KNOWN) { const p = near(s.x, s.z - 5, 4); addKnown(k.name, p.x, p.z, s.yaw); }
       if (gateWant) for (let i = 0; i < 16; i++) queue.push(() => { const p = near(s.x, s.z + (i % 2 ? -7 : 4), 4); addGreek(ROLES[i % 5], p.x, p.z, false, s.yaw); });
     } else hud.setMode?.('play');
@@ -147,15 +154,15 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
     const Z = () => hero.position.z;
 
     if (NIGHT.includes(name)) {
-      if (fresh || name === 'sneak') {
-        tricks.reset(); hero.arrows = Math.min(hero.arrows, ARROWS); captain = null; missT = -1; warned = false; found = 0; mood.wary = 0; hintT = 7;
+      if (fresh || name === 'scout') {
+        tricks.reset(); hero.arrows = Math.min(hero.arrows, ARROWS); captain = null; missT = -1; warned = false; found = 0; mood.wary = 0; hintT = 7; talkers = []; line = 0; lineT = 1.5; half = half && fresh;
         for (const g of greeks) g.order({ type: 'hide', x: g.position.x, z: g.position.z });
-        for (const q of SENTRIES) { const s = addTrojan(q.role, q.x, q.z, { yaw: q.yaw, asleep: q.asleep, order: q.asleep ? null : { type: 'sentry', x: q.x, z: q.z, yaw: q.yaw } }); if (s) s.back = q.back; }
+        for (const q of SENTRIES) { const t = name === 'scout' && q.talk, [x, z, yaw] = t || [q.x, q.z, q.yaw], s = addTrojan(q.role, x, z, { yaw, asleep: q.asleep, order: q.asleep ? null : { type: 'sentry', x, z, yaw } }); if (s) { s.back = q.back; if (t) talkers.push({ s, q }); } }
         for (const q of PATROLS) { const s = patrol(q); if (q.keeper && s) { captain = s; tricks.giveTo(s); } }
-        if (name !== 'sneak') { tricks.give('mine'); warn(true); }
+        if (name === 'back' || name === 'gate') { tricks.give('mine'); warn(true); }
         villagers.setCalm?.(true); army?.gather(true);
       }
-      if (name === 'sneak') hud.subtitle?.({ who: 'Menelaus', text: 'The winch of the gate has no handle. I heard the guards: their captain wears it on his belt, and he is drinking in the market. Go alone, Odysseus.', time: 9 });
+      if (name === 'scout') hud.subtitle?.({ who: 'Menelaus', text: 'The army is waiting outside the walls. Go to the great gate and open it for them, Odysseus. One man alone may get there unseen.', time: 8 });
     } else {
       villagers.setCalm?.(false); villagers.setDensity?.(name === 'court' ? 0.35 : name === 'free' ? 0.6 : 1);
       if (fresh) { army?.charge(); army?.setAmount(name === 'streets' ? 1 : 0.4); }
@@ -198,12 +205,26 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
   function think(dt) {
     if ((hintT -= dt) > 0) return; hintT = 0.5; const p = hero.position, say = (key, text, time = 7) => { told.add(key); hintT = time + 4; hud.subtitle?.({ who: 'Odysseus', text, time }); return true; };
     const awake = trojans.filter(s => s.alive && !s.asleep && s.mind === 'calm').map(s => ({ s, d: Math.hypot(s.position.x - p.x, s.position.z - p.z) })).filter(o => o.d < 20 && villagers.sight(o.s.position.x, o.s.position.z));
-    if (!told.has('stone') && awake.length) return say('stone', 'A guard will walk over to a noise. Hold G to choose where a stone should fall, and let go to throw it.');
     if (!told.has('still') && awake.some(o => o.s.orderType === 'patrol' && o.d < 15)) return say('still', 'A torch. If I crouch against a dark wall and do not move, he will walk past me.');
-    if (!told.has('pair') && awake.some(a => a.s.post && awake.some(b => b.s !== a.s && b.s.post && Math.hypot(a.s.position.x - b.s.position.x, a.s.position.z - b.s.position.z) < 7))) return say('pair', 'Two together. If one hears a noise, the other stays. But no guard refuses wine: T puts a jar down where he can see it, and he will drink himself to sleep.', 9);
+    if (!told.has('pair') && awake.some(a => a.s.post && awake.some(b => b.s !== a.s && b.s.post && Math.hypot(a.s.position.x - b.s.position.x, a.s.position.z - b.s.position.z) < 7))) return say('pair', 'Two together. If I take one, the other will see it. But I have wine. T puts a jar down where they can see it, and two men will share it.', 9);
     if (!told.has('lamp') && tricks.lamps.some(l => l.lit && Math.hypot(l.x - p.x, l.z - p.z) < 9) && awake.length) return say('lamp', 'In the dark they see almost nothing. I can put a lamp out with my hand, or with an arrow. Someone will come to light it again.');
     if (!told.has('body') && trojans.some(s => !s.alive && !s.removed && Math.hypot(s.position.x - p.x, s.position.z - p.z) < 4)) return say('body', 'If they find him, they will search. I should drag him into the dark.', 5);
-    if (!told.has('captain') && captain?.alive && captain.holds && awake.some(o => o.s === captain)) return say('captain', 'That is the captain, and there is the handle. He does not sit still: he walks round the market. I could take it from behind without killing him.', 8);
+    if (!told.has('captain') && captain?.alive && captain.holds && awake.some(o => o.s === captain)) return say('captain', stage === 'scout' ? 'That is the captain of the watch. He wears the handle of a winch on his belt. I could take it from behind without killing him.' : 'That is the captain, and there is the handle. He does not sit still: he walks round the market. I could take it from behind without killing him.', 8);
+  }
+  /** The two men at the gate talk while Odysseus is near enough to hear them. */
+  function overhear(dt) {
+    const p = hero.position, [a, b] = talkers; if (!a || !b) return;
+    const fine = ({ s }) => s.alive && !s.asleep && s.mind === 'calm' && !s.busy, gone = ({ s }) => !s.alive || s.asleep;
+    if (gone(a) || gone(b)) { if (line >= 2) learn(); return; }
+    if (Math.hypot(p.x - 2, p.z - 60.4) > 19 || !fine(a) || !fine(b)) { if (line && lineT < 1) lineT = 1; return; }
+    hintT = Math.max(hintT, 2); if ((lineT -= dt) > 0) return;
+    if (line === TALK.length) return learn();
+    const [who, text, time] = TALK[line++]; lineT = time + 0.4; hud.subtitle?.({ who, text, time });
+  }
+  /** Now he knows where the handle is. */
+  function learn() {
+    for (const { s, q } of talkers) if (s.alive && !s.asleep && s.post) s.order({ type: 'sentry', x: q.x, z: q.z, yaw: q.yaw }); const heard = line === TALK.length; talkers = []; enter('sneak');
+    if (heard) { told.add('pair'); hintT = 12; hud.subtitle?.({ who: 'Odysseus', text: 'The captain has the handle. And these men want wine. I have some with me: T puts a jar down where a guard can see it.', time: 8 }); }
   }
   function menAtHorse() { for (const k of HORSE_MEN) { const p = near(0, 4, 3); addKnown(k.name, p.x, p.z); } }
 
@@ -220,15 +241,23 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
     const p = hero.position, n = left(), done = total ? 1 - n / total : null;
     if (NIGHT.includes(stage)) {
       const w = GATE.winch, d = Math.hypot(p.x - w.x, p.z - w.z), mine = tricks.handle === 'mine'; turning = false;
-      if (!ctx.alarm) { think(dt); if (missT > 0 && (missT -= dt) <= 0 && !warned) warn(); }
+      if (!ctx.alarm) { if (stage === 'scout') overhear(dt); if (stage === 'sneak' && p.z < 12) half = true; think(dt); if (missT > 0 && (missT -= dt) <= 0 && !warned) warn(); }
       if (stage === 'back' && d < 15 && !ctx.alarm) { stage = 'gate'; events.emit('troy:stage', { stage: 0, name: 'gate' }); }
-      if (ctx.alarm && !mine) setObjective('The city is awake', 'The gate cannot be opened without the handle of the winch, and the captain still has it.', null);
+      if (ctx.alarm && stage === 'scout') setObjective('The city is awake', 'There are far too many of them for one man.', null);
+      else if (ctx.alarm && !mine) setObjective('The city is awake', 'The gate cannot be opened without the handle of the winch, and the captain still has it.', null);
       else if (ctx.alarm) setObjective('The city is awake. Open the gate!', 'They will not stop coming. Only the army outside can save you.', w);
       else if (stage === 'gate') setObjective('Open the Scaean Gate', 'Deal with the guards first. The winch beside the gate is slow and loud.', w);
       else if (stage === 'back') setObjective('Bring the handle to the Scaean Gate', warned ? 'They know that the handle is gone, and they are searching the streets.' : 'It is the great south gate of Troy, behind the square where the horse stands.', PLACES.gate);
       else if (tricks.handle === 'ground') setObjective('Take the handle of the winch', 'It lies beside the captain.', captain?.position || PLACES.market);
-      else setObjective('Steal the handle of the winch', 'The captain of the watch wears it on his belt. He is in the market, in the north of the city. Press C to crouch, and keep to the dark.', captain && Math.hypot(captain.position.x - p.x, captain.position.z - p.z) < 26 ? captain.position : PLACES.market);
-      if (d < 3 && !mine && !ctx.alarm) hud.showPrompt?.({ key: 'E', text: 'The winch has no handle' });
+      else if (stage === 'scout') {
+        const talk = talkers.length === 2 && talkers.every(t => t.s.alive && !t.s.asleep), close = Math.hypot(p.x - 2, p.z - 60.4) < 34;
+        setObjective(close && talk ? 'Listen to the guards' : 'Go to the Scaean Gate', close && talk ? 'Two men are talking in front of the gate. Stay hidden and get close enough to hear them.' : close ? 'The winch beside the gate lifts the bar.' : 'It is the great south gate of Troy, at the end of the street in front of you. Press C to crouch, and keep to the dark.', close ? w : PLACES.gate);
+      }
+      else setObjective('Steal the handle of the winch', 'The captain of the watch wears it on his belt. He is in the market, in the north of the city.', captain && Math.hypot(captain.position.x - p.x, captain.position.z - p.z) < 26 ? captain.position : PLACES.market);
+      if (d < 3 && stage === 'scout' && !ctx.alarm && !quarry) { // nobody left who could tell him: he works it out
+        hud.showPrompt?.({ key: 'E', text: 'Look at the winch' });
+        if (input.pressed('interact') && hero.alive) { learn(); hud.subtitle?.({ who: 'Odysseus', text: 'The handle has been taken away. The captain of the watch will have it with him, and the captains are feasting in the market, in the north of the city.', time: 8 }); hintT = 12; }
+      } else if (d < 3 && !mine && !ctx.alarm && !quarry) hud.showPrompt?.({ key: 'E', text: 'The winch has no handle' });
       else if (d < 3 && mine && hero.alive && !quarry) {
         turning = input.held('interact') && !hero.action; winch = Math.max(0, winch + (turning ? dt / WINCH_TIME : -dt / 6));
         hud.showPrompt?.({ key: 'E', text: 'Hold to turn the winch', progress: winch });
@@ -307,7 +336,7 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
   events.on('giant:died', ({ giant, byHero }) => { if (ctx.war && hero.alive) slain++; if (byHero === false || won) return; game.kills++; game.gainKleos(SOLDIERS[giant.role]?.kleos ?? 8); });
   events.on('troy:reinforce', ({ x, z, n }) => { for (let i = 0; i < n; i++) { const p = near(x + (i % 2 ? 12 : -12), z, 3); addTrojan(i % 2 ? 'spearman' : 'swordsman', p.x, p.z, { order: { type: 'attack' } }); } });
   events.on('troy:alarm', raiseAlarm);
-  events.on('troy:handle', () => { if (stage !== 'sneak' || ctx.alarm) return; enter('back'); missT = captain?.alive && !captain.asleep ? 28 : 75; events.emit('ui:toast', { text: 'You have the handle of the winch.' }); });
+  events.on('troy:handle', () => { if (!['scout', 'sneak'].includes(stage) || ctx.alarm) return; talkers = []; enter('back'); missT = captain?.alive && !captain.asleep ? 28 : 75; events.emit('ui:toast', { text: 'You have the handle of the winch.' }); });
   events.on('soldier:body', ({ soldier }) => {
     if (ctx.alarm || !game.stealth) return; found++; mood.wary = Math.min(2, mood.wary + 0.5);
     if (found >= 3) { events.emit('ui:toast', { text: 'They have found three dead men.' }); events.emit('troy:alarm', { soldier }); return; }
@@ -315,7 +344,7 @@ export function createTroyGame({ army = null, scene, world, city, atmosphere, ho
     for (const s of trojans) if (s !== soldier && s.orderType === 'patrol' && Math.hypot(s.position.x - soldier.position.x, s.position.z - soldier.position.z) < 26) s.suspect(soldier.position.x, soldier.position.z, 0.45, { long: 1 });
   });
   events.on('soldier:bronze', () => { if (game.stealth && !told.has('bronze')) { told.add('bronze'); events.emit('ui:toast', { text: 'His armour stopped the arrow. Only a shot from behind can kill him.' }); } });
-  events.on('trick:wise', () => { if (!told.has('wise')) { told.add('wise'); events.emit('ui:toast', { text: 'He has heard too many stones. Now he looks for the one who throws them.' }); } });
+  events.on('wine:drunk', ({ soldier: s, friend }) => { if (ctx.alarm || Math.hypot(s.position.x - hero.position.x, s.position.z - hero.position.z) > 25) return; hintT = Math.max(hintT, 6); hud.subtitle?.({ who: 'A Trojan guard', text: friend ? 'Look, somebody has left us wine! Come and have some. Nobody will know.' : 'Wine! Somebody has forgotten a whole jar. It would be a pity to waste it.', time: 5 }); });
   // what is done to the people of the city is counted, and told at the end
   events.on('villager:died', ({ byHero }) => { townDead++; if (byHero) townByHero++; });
   events.on('army:died', () => greekDead++);

@@ -60,6 +60,7 @@ export const LAMPS = [
 ].map(([x, z, big]) => ({ x, z, big: !!big, lit: true }));
 
 /** Trojans on the night watch, before the gate opens. asleep: sits and sleeps. back: where he looks once the watch has been warned. */
+/** `talk` [x, z, yaw]: where the two men at the gate stand until Odysseus has overheard them. */
 export const SENTRIES = [
   { role: 'spearman', x: -12.5, z: 14.6, yaw: 2.6, asleep: true }, { role: 'swordsman', x: -9.2, z: 14.4, yaw: -2.6, asleep: true }, { role: 'spearman', x: -13.6, z: 10.6, yaw: 1, asleep: true },
   { role: 'spearman', x: 3.4, z: 26, yaw: Math.PI },                                                                  // watches the square from the mouth of the gate street
@@ -67,7 +68,7 @@ export const SENTRIES = [
   { role: 'spearman', x: -2.6, z: -38, yaw: 0, back: Math.PI },                                                       // behind the barricades of the main street
   { role: 'archer', x: 34.4, z: -50, yaw: -0.2, back: Math.PI },                                                      // at the end of the long eastern alley
   { role: 'swordsman', x: -3, z: -81, yaw: Math.PI / 2 }, { role: 'spearman', x: 4.2, z: -83, yaw: -0.9 },            // drinking with the captain by the well
-  { role: 'swordsman', x: 3.4, z: 60, yaw: 0.25 }, { role: 'spearman', x: -7.4, z: 63.6, yaw: Math.PI / 2 },          // one beside the winch, one at the fire across the court, who looks that way
+  { role: 'swordsman', x: 3.4, z: 60, yaw: 0.25, talk: [3.4, 60, -1.3] }, { role: 'spearman', x: -7.4, z: 63.6, yaw: Math.PI / 2, talk: [0.6, 60.8, 1.85] },          // one beside the winch, one at the fire across the court, who looks that way
   { role: 'archer', x: 9.5, z: 57, yaw: -2.2, asleep: true },
 ];
 /** Men who walk these points in a loop (or back and forth) with a torch, stopping `wait` seconds at each. */

@@ -40,7 +40,7 @@ export function createWatch({ g, world, nav, events, K, yaw, m }) {
     g.lookAt = g.mind === 'calm' || g.mind === 'searching' && sinceSeen > 1 && lookN ? null : Math.atan2(ix - g.position.x, iz - g.position.z);
     sinceSeen += dt;
     if (hero && hero.alive !== false && Math.abs(hero.position.y - g.position.y) < 3) {
-      const q = sees(world, g, hero.position, !!hero.sneaking, 1, Math.hypot(hero.velocity.x, hero.velocity.z) < 0.3 && !hero.action);
+      const q = sees(world, g, hero.position, !!hero.sneaking, job?.wine || g.tipsy ? 0.45 : 1, Math.hypot(hero.velocity.x, hero.velocity.z) < 0.3 && !hero.action);
       if (q >= 0) {
         sinceSeen = 0; g.aware = Math.min(1, g.aware + dt / (0.5 + 2.5 * q)); ix = hero.position.x; iz = hero.position.z;
         if (g.aware >= 1) return true;

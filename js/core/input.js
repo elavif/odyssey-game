@@ -3,7 +3,7 @@
 const KEYS = {
   KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
   Space: 'roll', ShiftLeft: 'sprint', ShiftRight: 'sprint', KeyQ: 'lock', KeyE: 'interact', KeyR: 'drink',
-  Digit1: 'weapon1', Digit2: 'weapon2', Digit3: 'weapon3', Tab: 'sandbox', KeyP: 'pause', KeyH: 'help', KeyM: 'mute', KeyC: 'sneak', KeyK: 'skip', KeyG: 'stone', KeyT: 'jar',
+  Digit1: 'weapon1', Digit2: 'weapon2', Digit3: 'weapon3', Tab: 'sandbox', KeyP: 'pause', KeyH: 'help', KeyM: 'mute', KeyC: 'sneak', KeyK: 'skip', KeyT: 'jar',
 };
 export function createInput(el) {
   const held = new Set(), pressed = new Set(), released = new Set();

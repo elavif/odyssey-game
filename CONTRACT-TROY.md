@@ -122,4 +122,10 @@ intro:helen {} | intro:jab {} | intro:heart {rate} | intro:caught {}
 - layout.js: LAMPS (`lit` feeds `lightAt`), SENTRIES (`back` = where he looks after the warning), PATROLS (`keeper` = the captain), SEARCHERS, bakersCut and smithsCut. Patrols walk on one side of an alley, so that a man at the other wall is 2.5 m away or more: keep carts and stalls off their line.
 - Seeing: crouched and still in the dark = range x0.3 (`STILL`). Bodies: `bodyRange`. Three bodies found = alarm. `mood.wary` widens all sight.
 - Arrows: 4 during the night. Bronze stops one from the front; from behind it kills, but the fall is heard at 10 m.
-- New events: stone:throw, stone:land, lamp:out, lamp:lit, wine:left, wine:drunk, body:drag, troy:handle, trick:wise, soldier:body, soldier:missing, soldier:bronze.
+- New events: lamp:out, lamp:lit, wine:left, wine:drunk, body:drag, troy:handle, soldier:body, soldier:missing, soldier:bronze.
+
+## Revision 6 (after the first play: no stones, and the handle is a discovery)
+- Stages: horse -> **scout** (to the gate; the two men there talk, `TALK` in game.js) -> **sneak** (steal the handle) -> back -> gate. Nobody tells the player about the handle before that. Lines only go on while he is within 19 m and both men are calm. If either is dead, E at the winch lets Odysseus work it out.
+- `sneak` starts again beside the gate, or under the horse once he has passed z < 12 (`half`).
+- Stones are gone (no G key, no `lure`, no `fooled`). Revision 5's text about them no longer applies.
+- Wine: two sentries within 8 m share a jar. A man who goes to a jar or has just drunk sees less (x0.45). Prompt `T Leave wine for the guard` shows where a jar would work, until two have been left.

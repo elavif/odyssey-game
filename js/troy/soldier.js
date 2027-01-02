@@ -60,7 +60,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     errand(e) { return watching && watch.errand(e); }, get busy() { return watching && watch.busy; },
     /** Too much wine. */
     doze() { if (!g.alive || g.mind === 'alert') return; g.asleep = g.drunk = true; g.mind = 'asleep'; g.aware = 0; wakeT = -1; model.setTorch?.(false); setAction('sleep'); },
-    get watching() { return watching && g.alive; }, get post() { return order.type === 'sentry' ? order : null; }, holds: false, drunk: false, fooled: 0,
+    get watching() { return watching && g.alive; }, get post() { return order.type === 'sentry' ? order : null; }, holds: false, drunk: false, tipsy: false,
     /** May the hero h kill him silently now? */
     canTakedown(h) {
       if (greek || !g.alive || g.downed || g.mind === 'alert' || g.holds || !h) return false;
