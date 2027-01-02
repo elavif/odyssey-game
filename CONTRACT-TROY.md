@@ -129,3 +129,8 @@ intro:helen {} | intro:jab {} | intro:heart {rate} | intro:caught {}
 - `sneak` starts again beside the gate, or under the horse once he has passed z < 12 (`half`).
 - Stones are gone (no G key, no `lure`, no `fooled`). Revision 5's text about them no longer applies.
 - Wine: two sentries within 8 m share a jar. A man who goes to a jar or has just drunk sees less (x0.45). Prompt `T Leave wine for the guard` shows where a jar would work, until two have been left.
+
+## Revision 7 (recorded sound and music)
+- audio/sfx/NAMEn.m4a are played by js/ui/samples.js (`TAKES` is written by tools/sound/pack.sh); in audio.js `hit(voice, name, gain, {at, rate, low})`. audio/music/*.m4a are played by js/ui/music.js in layers; `direct()` in audio.js decides which, from the living enemies near the hero.
+- Make them again: tools/sound/cut.mjs, sfx.mjs, score.mjs (the notes), pack.sh. tools/sound/listen.html plays everything.
+- No single human voice, no breathing, no whispers, no synthetic plucked strings: the user found them grating.

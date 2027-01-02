@@ -8,7 +8,7 @@ In that land "the paths of night and day are close together", so the light is a 
 ## Ground rules
 - Plain ES modules, no build step. `import * as THREE from 'three'` and `three/addons/...` resolve
   through the import map in every html page (copy it from index.html). No other dependencies, no
-  downloads, no image/audio/model files: geometry, textures (canvas) and sound (WebAudio) are procedural.
+  downloads, no image/model files: geometry and textures (canvas) are procedural. Sound is made of CC0 recordings (audio/, see audio/SOURCES.md) since 2027-01.
 - Edit ONLY the files you own. If the contract looks wrong, work around it and say so in your report.
 - Metres, seconds, radians. y up. Water surface y=0. yaw 0 faces +z; forward = (sin yaw, 0, cos yaw).
   Every character model faces +z with its origin on the ground between the feet.

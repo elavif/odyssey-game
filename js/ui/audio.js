@@ -1,17 +1,17 @@
-// All sound is synthesised. Nothing is created until unlock(), unless a context is passed in (used for offline tests).
+// What is heard, and when. Blows, steps, voices of giants and crowds are recordings (samples.js), the music too (music.js); wind, surf and a few small sounds are made here.
+// Nothing is created until unlock(), unless a context is passed in (used for offline tests). One man alone never has a voice.
 import { FIRES, HORSE } from '../troy/layout.js';
-import { greekCry, trojanCry, armyRoar, battleDin, ALALAI, ELELEU } from './warcries.js';
-const DORIAN = [0, 2, 3, 5, 7, 9, 10, 12, 14, 15, 17]; // semitones above D
-const note = i => 146.83 * 2 ** (DORIAN[i] / 12);
-const GIANT = { brute: { f: 62, size: 1 }, hurler: { f: 84, size: 0.8 }, king: { f: 43, size: 1.45 } };
-const MAX_VOICES = 26;
+import { createSamples } from './samples.js';
+import { createMusic } from './music.js';
+const GIANT = { brute: { rate: 1, size: 1 }, hurler: { rate: 1.18, size: 0.8 }, king: { rate: 0.76, size: 1.45 } };
+const MAX_VOICES = 30;
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 export function createAudio({ events, camera, context = null, lookahead = 0.18 }) {
-  let ctx = null, bus, wet, master, duck, white, brown, grit, muted = false, volume = 0.8, beds = null;
-  const voices = [], last = {}, plucks = new Map(), aggro = new Set();
-  let level = 'telepylos', inside = false, stage = 0, alarm = false, troy = null, timberT = 3, bedT = 0, cries = null, cryT = 14, quiet = false, sneaking = false, tension = 0, beatRate = 0, beatUntil = 0, nextHeart = 0, spotted = null, hush = null; const strides = new WeakMap();
-  let drumLevel = 0, nextBeat = 0, beat = 0, whistle = null;
+  let ctx = null, bus, wet, master, white, brown, sounds = null, music = null, score = null, muted = false, volume = 0.8, beds = null;
+  const voices = [], last = {}, aggro = new Set();
+  let level = 'telepylos', inside = false, stage = 0, alarm = false, troy = null, timberT = 3, bedT = 0, cryT = 14, quiet = false, sneaking = false, tension = 0, beatRate = 0, beatUntil = 0, nextHeart = 0, spotted = null, hush = null; const strides = new WeakMap();
+  let begun = false, fight = 0, calmT = 0, heldT = 0, sting = 0, whistle = null;
 
   function init(c) {
     ctx = c; const sr = ctx.sampleRate;
@@ -20,7 +20,6 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     let y = 0; for (let i = 0; i < b.length; i++) { y = (y + 0.02 * (Math.random() * 2 - 1)) / 1.02; b[i] = y * 3.4; }
     const N = sr >> 1; for (let i = 0; i < N; i++) { const k = i / N, j = b.length - N + i; b[j] = b[j] * Math.cos(k * Math.PI / 2) + b[i] * Math.sin(k * Math.PI / 2); } // seamless from N onward
     brown.loopFrom = N / sr;
-    const gc = new Float32Array(1025); for (let i = 0; i < 1025; i++) gc[i] = Math.tanh((i / 512 - 1) * 3.2); grit = gc;
 
     bus = ctx.createGain(); bus.gain.value = 0.85;
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.knee.value = 12; comp.attack.value = 0.004; comp.release.value = 0.22;
@@ -32,6 +31,8 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     const ir = ctx.createBuffer(2, sr * 1.9 | 0, sr);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, k = 0.55 - 0.42 * Math.min(1, t); lp += k * ((Math.random() * 2 - 1) - lp); d[i] = t < 0.035 ? 0 : lp * Math.exp(-t * 3.1); } }
     const conv = ctx.createConvolver(); conv.buffer = ir; wet = ctx.createGain(); wet.gain.value = level === 'troy' ? 0.6 : 1; wet.connect(conv).connect(bus);
+    sounds = createSamples(ctx, { onError: e => console.warn('No sound:', e) }); score = ctx.createGain(); score.gain.value = 0.9; score.connect(master); music = createMusic(ctx, score, sounds);
+    sounds.load(); learn();
   }
 
   // ---- placing a sound: gain, pan and dullness from the camera
@@ -74,30 +75,13 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     const o = ctx.createOscillator(), e = ctx.createGain(), t = v.t + at, T = a + hold + d; o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + T);
     env(e.gain, t, a, hold, d, g); o.connect(e).connect(v.in); o.start(t); o.stop(t + T + 0.02); return o;
   }
-  function pluck(v, freq, at = 0, g = 1, bright = 0.5) { // Karplus-Strong string, rendered once per pitch
-    const key = Math.round(freq * 10) + ':' + bright; let b = plucks.get(key);
-    if (!b) {
-      const sr = ctx.sampleRate, n = sr * 1.8 | 0, P = Math.max(2, Math.round(sr / freq - 0.5)), line = new Float32Array(P); let lp = 0;
-      for (let i = 0; i < P; i++) { lp += bright * ((Math.random() * 2 - 1) - lp); line[i] = lp; } let mean = 0, pk = 0; for (const x of line) mean += x / P; for (let i = 0; i < P; i++) { line[i] -= mean; pk = Math.max(pk, Math.abs(line[i])); }
-      b = ctx.createBuffer(1, n, sr); const o = b.getChannelData(0), loss = 0.001 ** (1 / (freq * 2.4)); // about 2.4 s to die away
-      for (let i = 0, j = 0; i < n; i++) { const k = (j + 1) % P, y = line[j]; line[j] = loss * 0.5 * (y + line[k]); j = k; o[i] = y / pk * 0.8 * Math.min(1, (n - i) / (sr * 0.2)); }
-      plucks.set(key, b);
-    }
-    const s = ctx.createBufferSource(), e = ctx.createGain(); s.buffer = b; e.gain.value = g; s.connect(e).connect(v.in); s.start(v.t + at);
-  }
-  /** Growling voice: detuned saws and noise through vowel formants, with a rough tremor. */
-  function throat(v, { f, at = 0, len = 1, g = 1, size = 1, bend = [1, 1.25, 0.7], vowel = [420, 860, 2100], rough = 26, breath = 0.55 }) {
-    const t = v.t + at, sum = ctx.createGain(), sh = ctx.createWaveShaper(), am = ctx.createGain(), e = ctx.createGain(); sh.curve = grit; sum.gain.value = 0.5;
-    for (const k of [1, 1.013, 0.502]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * k * bend[0], t); o.frequency.linearRampToValueAtTime(f * k * bend[1], t + len * 0.3); o.frequency.exponentialRampToValueAtTime(f * k * bend[2], t + len); o.connect(sum); o.start(t); o.stop(t + len + 0.05); }
-    const n = ctx.createBufferSource(), ng = ctx.createGain(); n.buffer = white; n.loop = true; ng.gain.value = breath; n.connect(ng).connect(sum); n.start(t, Math.random()); n.stop(t + len + 0.05);
-    const l = ctx.createOscillator(), lg = ctx.createGain(); l.type = 'triangle'; l.frequency.setValueAtTime(rough, t); l.frequency.linearRampToValueAtTime(rough * 0.6, t + len); lg.gain.value = 0.38; am.gain.value = 0.62; l.connect(lg).connect(am.gain); l.start(t); l.stop(t + len + 0.05);
-    sum.connect(sh).connect(am);
-    vowel.forEach((F, i) => { const b = ctx.createBiquadFilter(), bg = ctx.createGain(); b.type = 'bandpass'; b.Q.value = 3.5; const c = F / Math.sqrt(size); b.frequency.setValueAtTime(c * 0.75, t); b.frequency.linearRampToValueAtTime(c * 1.15, t + len * 0.35); b.frequency.linearRampToValueAtTime(c * 0.7, t + len); bg.gain.value = [1.5, 1, 0.4][i]; am.connect(b).connect(bg).connect(e); });
-    const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 190; am.connect(low).connect(e);
-    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + Math.min(0.14, len * 0.2)); e.gain.setValueAtTime(g, t + len * 0.55); e.gain.exponentialRampToValueAtTime(g * 0.002, t + len); e.gain.setValueAtTime(0, t + len + 0.01); e.connect(v.in);
-  }
+  /** a recorded sound in a voice; a little different each time */
+  const hit = (v, name, g = 1, { at = 0, rate = 1, vary = 0.06, ...o } = {}) => sounds.play(name, v.in, v.t + at, { g, rate: rate * rnd(1 - vary, 1 + vary), ...o });
+  /** a short piece of music that stands in front of everything else, once it is loaded */
+  const pieces = new Map();
+  function phrase(name, g = 1, keep = 3) { const go = b => { const s = ctx.createBufferSource(), e = ctx.createGain(); s.buffer = b; e.gain.value = g; s.connect(e).connect(master); s.start(); sting = keep; }; if (muted && !context) return; const b = pieces.get(name); if (b) go(b); }
+  const learn = () => { for (const n of ['level', 'fall', 'wave', 'helen']) sounds.fetchBuffer(`music/${n}.m4a`).then(b => pieces.set(n, b), () => {}); };
   const thump = (v, w = 1, at = 0) => { tone(v, { at, f0: 105 / Math.sqrt(w), f1: 30 / Math.sqrt(w), a: 0.004, d: 0.32 * Math.sqrt(w), g: 0.95 }); noise(v, { at, type: 'lowpass', f0: 620, f1: 120, d: 0.2 * w, g: 0.8 }); };
-  const rubble = (v, len, g = 0.3) => { for (let i = 0; i < 7; i++) noise(v, { at: 0.06 + Math.random() * len, f0: rnd(350, 1700), q: 4, d: rnd(0.03, 0.09), g: g * rnd(0.4, 1) }); };
   const ring = (v, f, g, d = 0.7) => { [1, 2.76, 5.4, 8.93].forEach((k, i) => tone(v, { f0: f * k, d: d / (1 + i * 0.6), g: g / (1 + i) })); };
   const kind = g => GIANT[g?.kind] || GIANT.brute;
   const mouth = { x: 0, y: 0, z: 0 }; const head = g => { mouth.x = g.position.x; mouth.z = g.position.z; mouth.y = g.position.y + (g.height || 7) * 0.85; return mouth; };
@@ -105,30 +89,25 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
   // ---- game events
   const on = (n, f) => events.on(n, p => { if (ctx) f(p); });
   on('hero:swing', ({ weapon, attack }) => {
-    const big = attack === 'slash3' || attack === 'hamstring' || attack === 'thrust2', v = voice('swing', { gain: 1.4, dur: 0.6, prio: 2, echo: 0.05 }); if (!v) return;
-    if (weapon === 'spear') { noise(v, { at: 0.08, f0: 700, f1: 2400, q: 2.2, a: 0.07, d: 0.13, g: big ? 0.6 : 0.45 }); noise(v, { at: 0.05, type: 'lowpass', f0: 300, f1: 700, a: 0.06, d: 0.12, g: 0.25 }); }
-    else { noise(v, { at: 0.06, f0: big ? 500 : 800, f1: big ? 1900 : 2900, q: 1.5, a: big ? 0.13 : 0.08, d: big ? 0.24 : 0.15, g: big ? 0.65 : 0.45 }); noise(v, { at: 0.1, f0: 5200, f1: 3200, q: 6, a: 0.05, d: 0.12, g: 0.12 }); }
+    const big = attack === 'slash3' || attack === 'hamstring' || attack === 'thrust2', v = voice('swing', { gain: 1, dur: 0.8, prio: 2, echo: 0.05 }); if (!v) return;
+    if (weapon === 'spear') hit(v, 'swing', 0.9, { at: 0.07, rate: 1.12 }); else hit(v, big ? 'swingbig' : 'swing', big ? 1 : 0.9, { at: big ? 0.05 : 0.06 });
   });
   on('giant:hit', ({ giant, part, point, crit, killed, weapon, attack, dealt }) => {
     if (giant?.human) return hitPerson(giant, part, point, crit, killed, weapon, attack, dealt);
     const arrow = weapon === 'bow', heavy = attack === 'slash3' || attack === 'hamstring' || attack === 'thrust2' || attack === 'throw' || killed;
-    const v = voice('hit', { pos: point, ref: 10, dur: 1.3, prio: 3, gain: arrow ? 1.3 : 1.9, echo: 0.1 }); if (!v) return; const w = arrow ? 0.45 : heavy ? 1.3 : 0.9;
-    tone(v, { f0: 190 / w, f1: 48, d: 0.12 + 0.14 * w, g: 0.8 * w }); noise(v, { type: 'lowpass', f0: 1500, f1: 220, d: 0.13 * w + 0.03, g: 0.75 }); noise(v, { f0: rnd(1500, 2100), q: 1.2, d: 0.045, g: 0.8 }); noise(v, { f0: 520, f1: 300, q: 1.1, d: 0.1 * w + 0.03, g: 0.8 });
-    if (part === 'head') { noise(v, { f0: 2700, q: 5, d: 0.05, g: 0.9 }); tone(v, { type: 'triangle', f0: 620, f1: 260, d: 0.07, g: 0.45 }); }
-    if (weapon === 'sword') noise(v, { at: 0.012, f0: 4300, f1: 2400, q: 2, a: 0.01, d: 0.1, g: 0.22 });
-    if (crit) { ring(v, 523, 0.2, 0.9); noise(v, { at: 0.01, f0: 3400, q: 3, d: 0.09, g: 0.6 }); }
+    const v = voice('hit', { pos: point, ref: 10, dur: 1.3, prio: 3, gain: 1, echo: 0.1 }); if (!v) return;
+    hit(v, heavy ? 'kill' : 'flesh', arrow ? 0.8 : 1.1, { rate: arrow ? 1.1 : 0.86 }); if (arrow) hit(v, 'arrowhit', 0.7); if (part === 'head') hit(v, 'parry', 0.5, { rate: 0.8 }); if (crit) hit(v, 'helmet', 0.6, { rate: 0.7 });
   });
-  on('giant:attack', ({ giant, action }) => { if (action === 'roar') return; if (giant.human) return effort(giant, action); const k = kind(giant), v = voice('grunt' + giant.id, { pos: head(giant), ref: 14, dur: 0.8, prio: 3, gap: 0.3, gain: 0.4, echo: 0.22 }); if (v) throat(v, { f: k.f * 1.25 * rnd(0.94, 1.06), len: action === 'throw' ? 0.75 : 0.5, size: k.size, bend: [0.85, 1.15, 0.95], vowel: [350, 720, 1700] }); });
-  on('giant:roar', ({ giant }) => { if (giant.human) return shout(giant); const k = kind(giant), v = voice('roar' + giant.id, { pos: head(giant), ref: 20, dur: 2.4, prio: 5, gap: 0.8, gain: 0.62, echo: 0.4 }); if (v) throat(v, { f: k.f * rnd(0.95, 1.05), len: 1.5 + 0.5 * k.size, size: k.size, bend: [0.8, 1.45, 0.65], vowel: [560, 1050, 2400], rough: 22 / k.size + 6 }); });
-  on('giant:step', ({ giant, x, z }) => { if (giant.human) return tread({ x, y: giant.position.y, z }, 4); const k = kind(giant), v = voice('step' + giant.id, { pos: { x, y: 2, z }, ref: 10, dur: 0.8, prio: 1, gap: 0.12, gain: 0.85 * k.size }); if (v) { thump(v, k.size * 1.1); noise(v, { f0: 900, q: 0.8, a: 0.01, d: 0.09, g: 0.12 }); } });
+  on('giant:attack', ({ giant, action }) => { if (action === 'roar' || giant.human) return; const k = kind(giant), v = voice('grunt' + giant.id, { pos: head(giant), ref: 14, dur: 1.5, prio: 3, gap: 0.3, gain: 0.75, echo: 0.22 }); if (v) hit(v, 'giantgrunt', 1, { rate: k.rate }); });
+  on('giant:roar', ({ giant }) => { if (giant.human) return shout(giant); const k = kind(giant), v = voice('roar' + giant.id, { pos: head(giant), ref: 20, dur: 3.6, prio: 5, gap: 0.8, gain: 0.95, echo: 0.4 }); if (v) hit(v, 'giantroar', 1, { rate: k.rate }); });
+  on('giant:step', ({ giant, x, z }) => { if (giant.human) return tread({ x, y: giant.position.y, z }, 4); const k = kind(giant), v = voice('step' + giant.id, { pos: { x, y: 2, z }, ref: 10, dur: 1.3, prio: 1, gap: 0.12, gain: 0.85 * k.size }); if (v) hit(v, 'giantstep', 1, { rate: 1 / Math.sqrt(k.size) }); });
   on('giant:impact', ({ giant, action, x, z, power = 0.7 }) => {
     if (action === 'throw' || action === 'roar') return; if (giant.human) return blow(giant, action, x, z); const k = kind(giant), pos = { x, y: 2, z };
-    if (action === 'sweep') { const v = voice('sweep', { pos, gain: 1.5, ref: 11, dur: 0.8, prio: 3 }); if (v) { noise(v, { f0: 170, f1: 620, q: 1, a: 0.14, d: 0.35, g: 1 }); noise(v, { type: 'lowpass', f0: 140, f1: 260, a: 0.12, d: 0.3, g: 0.9 }); } return; }
-    const v = voice('impact', { pos, ref: 14, dur: 1.7, prio: 4, gain: 0.9 + 0.7 * power, echo: 0.3 }); if (!v) return;
-    thump(v, 1.8 * k.size); tone(v, { f0: 60, f1: 24, a: 0.01, d: 0.8, g: 0.8 }); noise(v, { f0: 700, f1: 200, q: 0.7, d: 0.3, g: 0.6 }); rubble(v, action === 'stomp' ? 0.7 : 0.45);
+    if (action === 'sweep') { const v = voice('sweep', { pos, gain: 1.3, ref: 11, dur: 1.2, prio: 3 }); if (v) hit(v, 'swingbig', 1.2, { rate: 0.6 }); return; }
+    const v = voice('impact', { pos, ref: 14, dur: 2.6, prio: 4, gain: 0.7 + 0.5 * power, echo: 0.3 }); if (v) { hit(v, 'slam', 1, { rate: 1 / Math.sqrt(k.size) }); tone(v, { f0: 60, f1: 24, a: 0.01, d: 0.8, g: 0.5 }); }
   });
-  on('giant:downed', ({ giant }) => { if (giant.human) return fallen(giant, false); const k = kind(giant), v = voice('downed', { pos: head(giant), ref: 16, dur: 1.5, prio: 4, gain: 0.6, echo: 0.3 }); if (v) { throat(v, { f: k.f * 1.5, len: 0.9, size: k.size, bend: [1.2, 1, 0.55], vowel: [480, 900, 2000], g: 0.8 }); noise(v, { f0: 2200, q: 2, d: 0.08, g: 0.5 }); } });
-  on('giant:died', ({ giant }) => { aggro.delete(giant); if (giant.human) return fallen(giant, true); const k = kind(giant), v = voice('gdie' + giant.id, { pos: head(giant), ref: 20, dur: 2.8, prio: 5, gain: 0.6, echo: 0.4 }); if (v) throat(v, { f: k.f * 1.5, len: 2.3, size: k.size, bend: [1.1, 0.95, 0.38], vowel: [520, 900, 2000], rough: 17 }); });
+  on('giant:downed', ({ giant }) => { if (giant.human) return fallen(giant, false); const k = kind(giant), v = voice('downed', { pos: head(giant), ref: 16, dur: 2, prio: 4, gain: 0.8, echo: 0.3 }); if (v) { hit(v, 'giantgrunt', 1, { rate: k.rate * 0.85 }); hit(v, 'slam', 0.6, { at: 0.5 }); } });
+  on('giant:died', ({ giant }) => { aggro.delete(giant); if (giant.human) return fallen(giant, true); const k = kind(giant), v = voice('gdie' + giant.id, { pos: head(giant), ref: 20, dur: 4.6, prio: 5, gain: 0.9, echo: 0.4 }); if (v) hit(v, 'giantdie', 1, { rate: k.rate }); });
   on('giant:aggro', ({ giant }) => aggro.add(giant));
   on('boulder:thrown', ({ giant }) => {
     const v = voice('whistle', { pos: head(giant), ref: 26, dur: 1.9, prio: 3, gain: 0.7, gap: 0.1 }); if (!v) return; whistle = v;
@@ -136,62 +115,41 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
   });
   on('boulder:landed', ({ point }) => {
     if (whistle && whistle.end > ctx.currentTime) whistle.in.gain.setTargetAtTime(0, ctx.currentTime, 0.03); whistle = null;
-    const v = voice('crash', { pos: point, ref: 14, dur: 1.9, prio: 4, gain: 1.8, echo: 0.35 }); if (!v) return; thump(v, 2.1); noise(v, { f0: 1500, f1: 260, q: 0.6, d: 0.38, g: 0.95 }); noise(v, { f0: 2600, q: 1, d: 0.05, g: 0.8 }); rubble(v, 1.0, 0.45);
+    const v = voice('crash', { pos: point, ref: 14, dur: 3, prio: 4, gain: 1.2, echo: 0.35 }); if (!v) return; hit(v, 'slam', 1, { rate: 0.85 }); hit(v, 'slam', 0.5, { at: 0.12, rate: 1.2 });
   });
   // ---- people (Troy). A mouth at human height, a voice of one's own, and small limits, for dozens fight at once.
   const lips = g => { mouth.x = g.position.x; mouth.z = g.position.z; mouth.y = g.position.y + (g.height || 1.85) * 0.88; return mouth; };
-  const VOWELS = [[640, 1100, 2450], [560, 1500, 2450], [480, 900, 2350], [700, 1250, 2500]]; // whispers only
-  // One man in a fight is mostly breath: a short, low push of air, with no note in it.
-  const puff = (v, at = 0, g = 1, w = 1) => { const d = rnd(0.07, 0.11); noise(v, { at, type: 'lowpass', f0: 620 * w, f1: 330 * w, q: 0.6, a: 0.018, d, g: 1.9 * g }); noise(v, { at, f0: rnd(820, 1050) * w, q: 0.9, a: 0.012, d: d * 0.7, g: 0.8 * g }); };
-  const pant = (g, o = {}) => { const v = voice('pant', { pos: lips(g), ref: 5, dur: 0.25, prio: 1, gap: 0.09, gain: 0.3, echo: 0.06, group: 'mouths', max: 3, ...o }); if (v) puff(v, 0, 1, rnd(0.85, 1.15)); return v; };
-  /** A group of men: one of the prepared war cries, at most one in six seconds. */
+  /** A group of men: a recorded crowd, at most once in six seconds. */
   function warCry(side, { pos = null, gain = 0.5, at = 0, far = 0, echo = 0.5, force = false } = {}) {
-    if (!cries || (muted && !context)) return false; const t = ctx.currentTime; if (!force && last.cry !== undefined && t - last.cry < 6) return false;
-    const list = cries[side], v = voice('cry', { pos, ref: 16, gain, dur: at + 3.6, prio: 7, gap: 0, echo }); if (!v) return false; last.cry = t + at;
-    return play(v, list[Math.random() * list.length | 0], at, far, rnd(0.95, 1.04));
+    if (muted && !context) return false; const t = ctx.currentTime; if (!force && last.cry !== undefined && t - last.cry < 6) return false;
+    const v = voice('cry', { pos, ref: 16, gain, dur: at + 4.8, prio: 7, gap: 0, echo }); if (!v || !hit(v, 'cry', 1, { at, rate: side === 'greek' ? 1.03 : 0.93, low: far })) return false; last.cry = t + at; return true;
   }
-  function play(v, buf, at, far, rate) { const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate; if (far) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = far; f.Q.value = 0.4; s.connect(f).connect(v.in); } else s.connect(v.in); s.start(v.t + at); return true; }
-  const jingle = (v, at, n, g) => { for (let i = 0; i < n; i++) { const t = at + i * rnd(0.035, 0.09), f = rnd(1500, 3400); tone(v, { at: t, f0: f, d: rnd(0.05, 0.14), g: g * rnd(0.4, 1) }); noise(v, { at: t, f0: f * 1.3, q: 4, d: 0.025, g: g * 1.4 }); } };
-  // bronze rim on wood and hide: a hollow knock, then a short bright edge
-  const shieldKnock = (v, w = 1) => { const f = rnd(150, 205); tone(v, { type: 'triangle', f0: f * 1.25, f1: f, a: 0.002, d: 0.11 * w, g: 0.85 }); noise(v, { f0: rnd(650, 950), q: 1.6, d: 0.05, g: 0.8 }); noise(v, { f0: 3100, q: 1.4, d: 0.022, g: 0.5 }); const b = rnd(820, 1180); [1, 1.52, 2.31, 3.17].forEach((k, i) => tone(v, { f0: b * k, d: 0.26 * w / (1 + i * 0.5), g: 0.13 / (1 + i * 0.6) })); };
-  const cut = (v, w = 1) => { tone(v, { f0: 165, f1: 62, d: 0.09 * w, g: 0.65 }); noise(v, { type: 'lowpass', f0: 1500, f1: 300, d: 0.07 * w, g: 0.6 }); noise(v, { at: 0.004, f0: 2100, f1: 1200, q: 1.3, d: 0.05, g: 0.35 }); };
   function hitPerson(g, part, point, crit, killed, weapon, attack, dealt) {
-    if (attack === 'takedown') { hush = g; const v = voice('takedown', { pos: point, ref: 5, dur: 0.6, prio: 4, gain: 0.5, echo: 0.02 }); if (v) { noise(v, { type: 'lowpass', f0: 900, f1: 260, a: 0.01, d: 0.09, g: 0.7 }); tone(v, { f0: 120, f1: 60, d: 0.08, g: 0.5 }); puff(v, 0.05, 0.5, 0.8); } return; }
-    const arrow = weapon === 'bow', heavy = crit || killed || attack === 'slash3' || attack === 'hamstring' || attack === 'throw', v = voice('hit', { pos: point, ref: 9, dur: 0.9, prio: 4, gain: arrow ? 1.1 : 1.5, echo: 0.09 }); if (!v) return;
-    if (dealt === 0) { shieldKnock(v, 1.1); return; }
-    cut(v, heavy ? 1.7 : 1.1); noise(v, { f0: rnd(1500, 2000), q: 1.2, d: 0.035, g: 0.6 }); if (!arrow) jingle(v, 0.012, 2, 0.1);
-    if (part === 'head') { noise(v, { f0: 2500, q: 5, d: 0.04, g: 0.7 }); ring(v, 1180, 0.1, 0.3); } if (crit) ring(v, 620, 0.12, 0.6);
-    if (!killed && Math.random() < 0.4) pant(g);
+    if (attack === 'takedown') { hush = g; const v = voice('takedown', { pos: point, ref: 5, dur: 0.8, prio: 4, gain: 0.5, echo: 0.02 }); if (v) { hit(v, 'flesh', 0.7, { rate: 0.9, low: 2500 }); hit(v, 'gear', 0.4, { at: 0.05 }); } return; }
+    const arrow = weapon === 'bow', heavy = crit || killed || attack === 'slash3' || attack === 'hamstring' || attack === 'throw', v = voice('hit', { pos: point, ref: 9, dur: 1.1, prio: 4, gain: 1, echo: 0.09 }); if (!v) return;
+    if (dealt === 0) { hit(v, 'shield', 1.2); return; }
+    hit(v, heavy ? 'kill' : 'flesh', arrow ? 0.85 : 1.1); if (arrow) hit(v, 'arrowhit', 0.6); else if (!heavy) hit(v, 'armour', 0.45, { at: 0.02 }); if (part === 'head') hit(v, 'helmet', 0.7); else if (crit) hit(v, 'bronze', 0.6, { rate: 0.85 });
   }
-  function effort(g, action) { if (action !== 'shoot' && action !== 'shout' && Math.random() < (action === 'heavy' ? 0.8 : 0.4)) pant(g, { gain: action === 'heavy' ? 0.42 : 0.28, prio: 2 }); }
   function blow(g, action, x, z) {
-    if (action === 'shoot') return; const v = voice('blow', { pos: { x, y: g.position.y + 1.2, z }, ref: 6, dur: 0.5, prio: 2, gain: 0.8, echo: 0.04, group: 'clash', max: 5 }); if (!v) return; const big = action === 'heavy';
-    if (action === 'bash') { noise(v, { f0: 380, f1: 900, q: 1, a: 0.04, d: 0.12, g: 0.7 }); return; } noise(v, { f0: big ? 520 : 850, f1: big ? 1700 : 2600, q: 1.6, a: 0.05, d: big ? 0.2 : 0.12, g: big ? 0.7 : 0.45 });
+    if (action === 'shoot') return; const big = action === 'heavy', v = voice('blow', { pos: { x, y: g.position.y + 1.2, z }, ref: 6, dur: 0.8, prio: 2, gain: 0.6, echo: 0.04, group: 'clash', max: 6 }); if (v) hit(v, big ? 'swingbig' : 'swing', action === 'bash' ? 0.6 : 0.9, { vary: 0.12 });
   }
   function fallen(g, dead) {
     if (dead && spotted && spotted.soldier === g) { spotted.v.in.gain.setTargetAtTime(0, ctx.currentTime, 0.03); spotted = null; }
     const soft = hush === g || g.hushed; if (hush === g) hush = null;
-    const v = voice('fallen' + g.id, { pos: lips(g), ref: soft ? 4 : 7, dur: 1.5, prio: dead ? 3 : 2, gain: soft ? 0.25 : 0.5, echo: soft ? 0.03 : 0.12, group: 'falls', max: 3 }); if (!v) return; const at = dead ? 0.6 : 0.3;
-    puff(v, 0, 0.45, 0.85); tone(v, { at, f0: 120, f1: 45, a: 0.004, d: 0.16, g: 0.7 }); noise(v, { at, type: 'lowpass', f0: 700, f1: 160, d: 0.13, g: 0.6 }); jingle(v, at + 0.02, soft ? 1 : dead ? 7 : 3, soft ? 0.05 : 0.15);
+    const v = voice('fallen' + g.id, { pos: g.position, ref: soft ? 4 : 7, dur: 2, prio: dead ? 3 : 2, gain: soft ? 0.3 : 0.7, echo: soft ? 0.03 : 0.12, group: 'falls', max: 3 }); if (v) hit(v, soft ? 'fallsoft' : 'fall', 1, { at: dead ? 0.55 : 0.28, vary: 0.1 });
   }
-  // A single man never calls out with a voice of his own; in the war his shout is taken up by the men around him.
-  function shout(g) { if (quiet) return; if (!((stage > 0 || alarm) && Math.random() < 0.5 && warCry(g.faction === 'greek' ? 'greek' : 'trojan', { pos: lips(g), gain: 0.5 }))) pant(g, { gain: 0.34 }); }
-  function tread(pos, sp) { const v = voice('tread', { pos, ref: 4, dur: 0.2, prio: 0, gap: 0.05, gain: (0.14 + Math.min(0.12, sp * 0.02)) * (quiet ? 1.5 : 1), echo: 0.03, group: 'steps', max: 4 }); if (v) { noise(v, { f0: rnd(900, 1600), q: 0.9, a: 0.006, d: 0.05, g: 0.8 }); tone(v, { f0: rnd(100, 130), f1: 65, d: 0.05, g: 0.7 }); } }
+  // A single man never calls out; in the war his shout is taken up by the men around him.
+  function shout(g) { if (!quiet && (stage > 0 || alarm) && Math.random() < 0.4) warCry(g.faction === 'greek' ? 'greek' : 'trojan', { pos: lips(g), gain: 0.5 }); }
+  function tread(pos, sp) { const v = voice('tread', { pos, ref: 4, dur: 0.5, prio: 0, gap: 0.05, gain: (0.2 + Math.min(0.2, sp * 0.03)) * (quiet ? 1.4 : 1), echo: 0.05, group: 'steps', max: 5 }); if (v) { hit(v, 'step', 1, { vary: 0.1 }); if (Math.random() < 0.3) hit(v, 'armour', 0.35, { vary: 0.12 }); } }
   on('clash', ({ x, y, z, kind: what }) => {
-    const v = voice('clash', { pos: { x, y, z }, ref: 6, dur: 0.6, prio: 1, gap: 0.045, gain: what === 'miss' ? 0.5 : 0.8, echo: 0.12, group: 'clash', max: 5 }); if (!v) return;
-    if (what === 'shield') shieldKnock(v); else if (what === 'flesh') cut(v); else noise(v, { f0: 900, f1: 2300, q: 1.6, a: 0.05, d: 0.12, g: 0.5 });
+    const v = voice('clash', { pos: { x, y, z }, ref: 6, dur: 1, prio: 1, gap: 0.05, gain: what === 'miss' ? 0.45 : 0.75, echo: 0.14, group: 'clash', max: 6 }); if (!v) return;
+    hit(v, what === 'shield' ? (Math.random() < 0.7 ? 'shield' : 'bronze') : what === 'flesh' ? 'flesh' : Math.random() < 0.6 ? 'parry' : 'swing', 1, { vary: 0.1 });
   });
   on('soldier:shout', ({ soldier }) => shout(soldier));
-  on('soldier:arrow', ({ soldier }) => { const v = voice('bowman', { pos: lips(soldier), ref: 7, dur: 0.7, prio: 2, gap: 0.06, gain: 0.8, echo: 0.08, group: 'clash', max: 5 }); if (v) { pluck(v, 122, 0, 0.55, 0.35); tone(v, { f0: 230, f1: 95, d: 0.08, g: 0.45 }); noise(v, { at: 0.02, f0: 3300, f1: 1500, q: 3, a: 0.02, d: 0.24, g: 0.3 }); } });
-  on('greek:hit', ({ soldier }) => { if (Math.random() < 0.3) pant(soldier, { gain: 0.22 }); });
+  on('soldier:arrow', ({ soldier }) => { const v = voice('bowman', { pos: lips(soldier), ref: 7, dur: 0.7, prio: 2, gap: 0.06, gain: 0.7, echo: 0.08, group: 'clash', max: 6 }); if (v) hit(v, 'loose', 1, { vary: 0.1 }); });
   on('greek:died', ({ soldier }) => fallen(soldier, true));
-  on('villager:scream', ({ villager }) => { // a breath caught in fright, and nothing more
-    const v = voice('gasp', { pos: lips(villager), ref: 5, dur: 0.3, prio: 2, gap: 0.3, gain: 0.3, echo: 0.08, group: 'mouths', max: 3 }); if (v) { noise(v, { f0: 1050, f1: 1750, q: 0.9, a: 0.1, d: 0.05, g: 0.6 }); noise(v, { at: 0.02, type: 'highpass', f0: 2600, q: 0.5, a: 0.08, d: 0.04, g: 0.12 }); }
-  });
-  on('villager:died', ({ villager }) => { // breath leaving, and a soft fall; no armour on them
-    const v = voice('townfall', { pos: villager.position, ref: 6, dur: 1.2, prio: 2, gap: 0.1, gain: 0.45, echo: 0.1, group: 'falls', max: 3 }); if (v) { puff(v, 0, 0.4, 0.8); tone(v, { at: 0.5, f0: 105, f1: 42, a: 0.004, d: 0.16, g: 0.6 }); noise(v, { at: 0.5, type: 'lowpass', f0: 520, f1: 140, d: 0.14, g: 0.5 }); }
-  });
-  on('villager:safe', ({ villager }) => { const v = voice('door', { pos: villager.position, ref: 6, dur: 0.9, prio: 1, gap: 0.1, gain: 0.8, echo: 0.14, group: 'doors', max: 2 }); if (v) { creak(v, { len: 0.24, f: 46, g: 0.1 }); tone(v, { at: 0.26, f0: 135, f1: 62, d: 0.18, g: 0.9 }); noise(v, { at: 0.26, type: 'lowpass', f0: 900, f1: 220, d: 0.1, g: 0.8 }); noise(v, { at: 0.42, f0: 1300, q: 3, d: 0.03, g: 0.5 }); tone(v, { at: 0.42, type: 'triangle', f0: 260, f1: 200, d: 0.06, g: 0.4 }); } });
+  on('villager:died', ({ villager }) => { const v = voice('townfall', { pos: villager.position, ref: 6, dur: 1.6, prio: 2, gap: 0.1, gain: 0.55, echo: 0.1, group: 'falls', max: 3 }); if (v) { hit(v, 'flesh', 0.6, { rate: 0.9 }); hit(v, 'fallsoft', 1, { at: 0.45 }); } });
+  on('villager:safe', ({ villager }) => { const v = voice('door', { pos: villager.position, ref: 6, dur: 1.2, prio: 1, gap: 0.1, gain: 0.8, echo: 0.14, group: 'doors', max: 2 }); if (v) hit(v, 'door', 1); });
   // Wood under strain: slow slips of a saw wave ringing in the grain
   function creak(v, { at = 0, len = 0.6, f = 38, g = 0.3 }) {
     const t = v.t + at, o = ctx.createOscillator(), e = ctx.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.8, t); for (let i = 1; i <= 5; i++) o.frequency.linearRampToValueAtTime(f * rnd(0.75, 1.5), t + len * i / 5);
@@ -204,7 +162,7 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     spotted = null; warCry('trojan', { gain: 0.5, at: 1.5, far: 1500, echo: 0.9, force: true }); cryT = 12;
   });
   on('troy:army', () => { // hundreds of men: a roar that swells for three seconds and rolls away through the streets
-    const v = voice('army', { dur: 11.2, prio: 9, gap: 5, gain: 0.95, echo: 0.3 }); if (v && cries) { play(v, cries.army[0], 0, 0, 1); noise(v, { at: 0.5, type: 'lowpass', f0: 90, f1: 130, a: 3, hold: 3, d: 3.5, g: 0.5, buf: brown }); } last.cry = ctx.currentTime + 9; cryT = 16;
+    const v = voice('army', { dur: 11.2, prio: 9, gap: 5, gain: 0.95, echo: 0.3 }); if (v) { hit(v, 'roar', 1, { vary: 0 }); noise(v, { at: 0.5, type: 'lowpass', f0: 90, f1: 130, a: 3, hold: 3, d: 3.5, g: 0.5, buf: brown }); } last.cry = ctx.currentTime + 9; cryT = 16;
   });
   // ---- hiding
   const strike = (v, g = 1, at = 0) => { const f = rnd(560, 600); [1, 1.41, 2.24, 2.93, 4.15].forEach((k, i) => tone(v, { at, f0: f * k, d: 0.5 / (1 + i * 0.7), g: g * 0.34 / (1 + i * 0.5) })); noise(v, { at, f0: 3400, q: 1, d: 0.03, g: g * 0.9 }); noise(v, { at, type: 'lowpass', f0: 500, f1: 150, d: 0.09, g: g * 0.8 }); };
@@ -226,9 +184,9 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     const at = 0.075; tone(v, { at, f0: 170, f1: 62, a: 0.001, d: 0.14, g: 1 }); noise(v, { at, f0: 1250, q: 0.8, a: 0.001, d: 0.06, g: 1 }); noise(v, { at, type: 'highpass', f0: 2600, q: 0.6, a: 0.001, d: 0.03, g: 0.5 }); for (let i = 0; i < 6; i++) noise(v, { at: at + rnd(0.02, 0.2), f0: rnd(900, 2800), q: 5, a: 0.001, d: rnd(0.01, 0.03), g: rnd(0.3, 0.7) });
     for (let i = 0; i < 7; i++) tone(v, { at: at + 0.05 + i * 0.045, type: 'triangle', f0: 142, d: 0.035, g: 0.26 * (1 - i / 7) }); creak(v, { at: 0.5, len: 0.45, f: 42, g: 0.3 }); // the shaft shivers, and is pulled out
   });
-  on('intro:helen', () => { // soft steps round the horse, and a faint shimmer of strings
+  on('intro:helen', () => { // soft steps round the horse, and a lyre
     const v = voice('helen', { dur: 7.5, prio: 5, gap: 3, gain: 0.5, echo: 0.5 }); if (!v) return; for (let i = 0; i < 9; i++) { const at = i * 0.62 + rnd(0, 0.05), g = 0.35 + 0.35 * Math.sin(Math.PI * i / 8); noise(v, { at, type: 'lowpass', f0: 800, f1: 400, a: 0.02, d: 0.07, g }); tone(v, { at, f0: 105, f1: 75, a: 0.01, d: 0.05, g: g * 0.5 }); }
-    [7, 9, 10, 9, 7, 5, 7].forEach((n, i) => pluck(v, note(n) * 2, 0.5 + i * 0.74, 0.1, 0.25));
+    phrase('helen', 0.8);
   });
   on('intro:caught', () => { const v = voice('caught', { dur: 2.4, prio: 8, gap: 0.6, gain: 0.9, echo: 0.35 }); if (v) { strike(v, 1.1); drumHit(v, 0.03, 0.9, true); drumHit(v, 0.42, 0.7, true); drumHit(v, 0.72, 0.9, true); } });
   on('troy:gate', () => {
@@ -237,10 +195,9 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     for (let i = 0; i < 26; i++) { const at = 0.1 + i * 0.15 + rnd(0, 0.05), f = rnd(1500, 2600); tone(v, { at, f0: f, d: 0.06, g: 0.07 }); noise(v, { at, f0: f * 1.2, q: 3, d: 0.03, g: 0.24 }); }
     for (const at of [0.05, 4.7]) { tone(v, { at, f0: 92, f1: 36, a: 0.004, d: 0.5, g: 0.95 }); noise(v, { at, type: 'lowpass', f0: 700, f1: 140, d: 0.25, g: 0.9 }); }
   });
-  on('intro:whisper', () => { const v = voice('whisper', { dur: 1.6, prio: 4, gap: 0.6, gain: 0.5, echo: 0.03 }); if (!v) return; let at = 0; for (let i = 0, n = 4 + (Math.random() * 3 | 0); i < n; i++) { const V = VOWELS[Math.random() * 4 | 0], d = rnd(0.09, 0.17); noise(v, { at, f0: rnd(3800, 5200), q: 1.4, a: 0.02, d: 0.05, g: 0.12 }); V.forEach((F, j) => noise(v, { at: at + 0.035, f0: F * 1.1, q: 3.5, a: 0.03, hold: d * 0.4, d: d * 0.7, g: [0.5, 0.45, 0.25][j] })); at += d + rnd(0.05, 0.12); } });
   on('intro:creak', ({ power = 0.5 }) => { const v = voice('creak', { dur: 1.5, prio: 3, gap: 0.15, gain: 0.35 + 0.65 * power, echo: 0.05 }); if (v) { creak(v, { len: 0.35 + 0.8 * power, f: rnd(26, 44), g: 0.5 }); if (power > 0.6) noise(v, { at: 0.05, type: 'lowpass', f0: 300, f1: 120, d: 0.2, g: 0.5 }); } });
   on('intro:hatch', () => { const v = voice('hatch', { dur: 2, prio: 5, gap: 0.5, gain: 0.8, echo: 0.1 }); if (!v) return; noise(v, { f0: 1500, q: 3, d: 0.03, g: 0.6 }); tone(v, { type: 'triangle', f0: 300, f1: 210, d: 0.07, g: 0.5 }); noise(v, { at: 0.15, f0: 500, f1: 900, q: 1.4, a: 0.2, hold: 0.2, d: 0.3, g: 0.3 }); creak(v, { at: 0.25, len: 0.9, f: 34, g: 0.45 }); tone(v, { at: 1.15, f0: 140, f1: 70, d: 0.2, g: 0.7 }); noise(v, { at: 1.15, type: 'lowpass', f0: 800, f1: 200, d: 0.1, g: 0.5 }); });
-  on('intro:land', () => { const v = voice('land', { dur: 0.9, prio: 5, gap: 0.2, gain: 0.8, echo: 0.08 }); if (!v) return; for (const at of [0, 0.05]) { tone(v, { at, f0: 125, f1: 52, d: 0.13, g: 0.6 }); noise(v, { at, f0: 900, f1: 400, q: 0.8, d: 0.08, g: 0.45 }); } jingle(v, 0.05, 4, 0.07); });
+  on('intro:land', () => { const v = voice('land', { dur: 1, prio: 5, gap: 0.2, gain: 0.6, echo: 0.08 }); if (v) { hit(v, 'step', 1, { rate: 0.8 }); hit(v, 'fallsoft', 0.6, { at: 0.03 }); } });
   events.on('troy:stage', ({ stage: n, name }) => {
     stage = n | 0; if (!stage && name !== 'gate') alarm = false; bedT = 0; beatUntil = 0; spotted = null;
     if (ctx && stage > 0 && (name === 'streets' || name === 'market' || name === 'court')) { if (warCry('greek', { gain: 0.5, at: 1, far: 2600, echo: 0.6 })) cryT = rnd(14, 22); }
@@ -249,47 +206,41 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
 
   function setInside(v) { if (v === inside) return; inside = v; bedT = 0; if (v) { stage = 0; alarm = false; } }
 
-  on('hero:draw', () => { const v = voice('draw', { gain: 2.2, dur: 1, prio: 2, gap: 0.2, echo: 0 }); if (!v) return; let t = 0; for (let i = 0; i < 17; i++) { t += rnd(0.03, 0.065); noise(v, { at: t, f0: 480 + i * 32 + rnd(-40, 40), q: 13, d: 0.03, g: 0.55 + i * 0.025 }); } noise(v, { type: 'bandpass', f0: 300, f1: 620, q: 5, a: 0.4, d: 0.4, g: 0.14 }); });
-  on('hero:shoot', ({ weapon, charge = 1 }) => {
-    const v = voice('shoot', { dur: 1, prio: 3, echo: 0.1 }); if (!v) return;
-    if (weapon === 'spear') { noise(v, { f0: 420, f1: 1700, q: 1.3, a: 0.06, d: 0.34, g: 0.75 }); tone(v, { f0: 150, f1: 70, d: 0.12, g: 0.4 }); return; }
-    pluck(v, 98 + 30 * charge, 0, 0.75, 0.35); tone(v, { f0: 240, f1: 90, d: 0.09, g: 0.6 }); noise(v, { f0: 1300, q: 1, d: 0.03, g: 0.6 }); noise(v, { at: 0.02, f0: 3600, f1: 1500, q: 3, a: 0.02, d: 0.24, g: 0.35 * (0.4 + charge) });
-  });
-  on('arrow:stuck', ({ point }) => { const v = voice('astuck', { pos: point, ref: 12, dur: 0.4, prio: 1, gain: 1 }); if (v) { tone(v, { f0: 300, f1: 130, d: 0.07, g: 0.8 }); noise(v, { f0: 1200, q: 2, d: 0.035, g: 0.8 }); tone(v, { type: 'triangle', f0: 410, f1: 380, d: 0.16, g: 0.18 }); } });
-  on('spear:stuck', ({ point }) => { const v = voice('sstuck', { pos: point, ref: 14, dur: 0.9, prio: 3 }); if (!v) return; tone(v, { f0: 190, f1: 70, d: 0.14, g: 0.9 }); noise(v, { type: 'lowpass', f0: 1400, f1: 300, d: 0.08, g: 0.7 }); for (let i = 0; i < 9; i++) tone(v, { at: 0.04 + i * 0.042, type: 'triangle', f0: 176, d: 0.035, g: 0.3 * (1 - i / 9) }); });
-  const take = () => { const v = voice('take', { dur: 0.8, prio: 2, echo: 0.05 }); if (v) { tone(v, { type: 'triangle', f0: 330, f1: 250, d: 0.07, g: 0.5 }); noise(v, { f0: 900, q: 2, d: 0.05, g: 0.5 }); ring(v, 880, 0.07, 0.4); } };
+  on('hero:draw', () => { const v = voice('draw', { gain: 0.9, dur: 1.6, prio: 2, gap: 0.2, echo: 0 }); if (v) hit(v, 'bend', 1); });
+  on('hero:shoot', ({ weapon, charge = 1 }) => { const v = voice('shoot', { dur: 1, prio: 3, echo: 0.1 }); if (!v) return; if (weapon === 'spear') hit(v, 'swingbig', 1, { rate: 1.1 }); else hit(v, 'loose', 0.7 + 0.5 * charge, { rate: 0.9 + 0.1 * charge }); });
+  on('arrow:stuck', ({ point }) => { const v = voice('astuck', { pos: point, ref: 12, dur: 0.6, prio: 1, gain: 0.7 }); if (v) hit(v, 'arrowhit', 1, { vary: 0.1 }); });
+  on('spear:stuck', ({ point }) => { const v = voice('sstuck', { pos: point, ref: 14, dur: 0.9, prio: 3 }); if (v) hit(v, 'spearhit', 1); });
+  const take = () => { const v = voice('take', { dur: 0.8, prio: 2, echo: 0.05 }); if (v) hit(v, 'gear', 1.1); };
   on('spear:picked', take); on('spear:returned', take);
-  on('hero:weapon', ({ weapon }) => { const v = voice('weapon', { dur: 0.5, prio: 1, echo: 0 }); if (!v) return; if (weapon === 'sword') { noise(v, { f0: 2600, f1: 4800, q: 5, a: 0.05, d: 0.12, g: 0.4 }); ring(v, 1250, 0.04, 0.35); } else { noise(v, { f0: 700, f1: 1100, q: 3, a: 0.03, d: 0.09, g: 0.5 }); tone(v, { type: 'triangle', f0: 260, f1: 190, d: 0.07, g: 0.35, at: 0.05 }); } });
-  on('hero:roll', () => { const v = voice('roll', { dur: 0.7, prio: 2, echo: 0.04 }); if (v) { noise(v, { f0: 500, f1: 1200, q: 0.8, a: 0.09, d: 0.2, g: 0.4 }); tone(v, { at: 0.2, f0: 110, f1: 55, d: 0.13, g: 0.5 }); noise(v, { at: 0.2, f0: 1500, f1: 800, q: 0.8, a: 0.04, d: 0.22, g: 0.3 }); } });
-  on('hero:step', ({ speed = 5 }) => { const v = voice('foot', { dur: 0.25, prio: 0, gap: 0.12, gain: (0.22 + Math.min(0.25, speed * 0.028)) * (sneaking ? 0.3 : 1), echo: 0 }); if (v) { noise(v, { f0: rnd(1100, 1700), q: 0.8, a: 0.008, d: 0.07, g: 0.7 }); tone(v, { f0: rnd(95, 120), f1: 60, d: 0.06, g: 0.8 }); } });
-  on('hero:drink', () => { const v = voice('drink', { dur: 1.2, prio: 2, echo: 0 }); if (!v) return; for (let i = 0; i < 3; i++) { tone(v, { at: 0.18 + i * 0.27, f0: 210 + i * 25, f1: 480 + i * 40, a: 0.02, d: 0.09, g: 0.42 }); noise(v, { at: 0.16 + i * 0.27, type: 'lowpass', f0: 600, d: 0.06, g: 0.3 }); } });
-  on('hero:hit', () => { const v = voice('hurt', { dur: 0.7, prio: 5, gap: 0.15 }); if (v) { tone(v, { f0: 130, f1: 42, d: 0.25, g: 0.9 }); noise(v, { f0: 900, f1: 300, q: 0.8, d: 0.11, g: 0.8 }); ring(v, 390, 0.08, 0.35); if (level === 'troy') puff(v, 0.03, 0.55, 0.9); else throat(v, { at: 0.03, f: 138, len: 0.3, g: 0.5, size: 0.75, bend: [1.2, 1.05, 0.75], vowel: [620, 1150, 2500], rough: 40 }); } });
+  on('hero:weapon', ({ weapon }) => { const v = voice('weapon', { dur: 0.8, prio: 1, echo: 0 }); if (v) hit(v, weapon === 'sword' ? 'draw' : 'gear', 1); });
+  on('hero:roll', () => { const v = voice('roll', { dur: 1, prio: 2, echo: 0.04 }); if (v) hit(v, 'roll', 0.8); });
+  on('hero:step', ({ speed = 5 }) => { const v = voice('foot', { dur: 0.5, prio: 0, gap: 0.12, gain: (0.28 + Math.min(0.3, speed * 0.035)) * (sneaking ? 0.35 : 1), echo: 0.03 }); if (v) { hit(v, 'step', 1, { low: sneaking ? 1800 : 0 }); if (!sneaking && Math.random() < 0.35) hit(v, 'armour', 0.3); } });
+  on('hero:drink', () => { const v = voice('drink', { dur: 1.3, prio: 2, echo: 0 }); if (v) hit(v, 'drink', 1); });
+  on('hero:hit', () => { const v = voice('hurt', { dur: 0.9, prio: 5, gap: 0.15 }); if (v) { hit(v, 'hurt', 1.1); tone(v, { f0: 130, f1: 42, d: 0.25, g: 0.5 }); } });
   on('hero:dodged', () => { const v = voice('dodge', { dur: 0.5, prio: 2 }); if (v) noise(v, { f0: 1600, f1: 500, q: 1.4, a: 0.03, d: 0.28, g: 0.5 }); });
   on('hero:noStamina', () => { const v = voice('tired', { dur: 0.4, prio: 1, gap: 0.5, echo: 0 }); if (v) noise(v, { f0: 1100, f1: 700, q: 2, a: 0.07, d: 0.2, g: 0.32 }); });
   on('hero:lock', ({ giant }) => { const v = voice('lock', { dur: 0.3, prio: 0, echo: 0 }); if (v) tone(v, { type: 'triangle', f0: giant ? 587 : 440, d: 0.07, g: 0.16 }); });
-  on('hero:died', () => { const v = voice('died', { dur: 4, prio: 9, echo: 0.4 }); if (!v) return; thump(v, 2.4, 0.05); [7, 5, 4, 2, 0].forEach((n, i) => pluck(v, note(n) / 1, 0.45 + i * 0.36, 0.42, 0.3)); pluck(v, note(0) / 2, 2.25, 0.5, 0.3); });
-  on('game:level', () => { const v = voice('level', { dur: 4, prio: 9, gap: 1, echo: 0.35 }); if (!v) return; [0, 2, 4, 5, 4, 7, 9, 10].forEach((n, i) => pluck(v, note(n), i * 0.13, 0.4, 0.55)); [0, 4, 7].forEach((n, i) => pluck(v, note(n), 1.22 + i * 0.03, 0.4, 0.5)); });
-  on('game:wave', () => { const v = voice('wave', { dur: 2.6, prio: 8, gap: 1, echo: 0.4 }); if (!v) return; for (let i = 0; i < 4; i++) drumHit(v, i * 0.19, 0.4 + i * 0.13, true); pluck(v, note(0) / 2, 0.78, 0.5, 0.4); pluck(v, note(4) / 2, 0.8, 0.4, 0.4); });
+  on('hero:died', () => { phrase('fall', 1, 7); });
+  on('game:level', () => { phrase('level', 0.9, 3.5); });
+  on('game:wave', () => { phrase('wave', 1, 3); });
   events.on('ui:volume', ({ value }) => { volume = Math.max(0, Math.min(1, value)); applyGain(); });
   events.on('ui:mute', ({ muted: m }) => { if (m !== muted) setMuted(m); });
 
-  function drumHit(v, at, g, low) { // frame drum: skin with a falling pitch, and the slap of the hand
-    if (low) { tone(v, { at, f0: 104, f1: 68, a: 0.003, d: 0.42, g }); tone(v, { at, f0: 168, f1: 128, a: 0.003, d: 0.2, g: g * 0.45 }); tone(v, { at, f0: 262, f1: 228, a: 0.002, d: 0.12, g: g * 0.2 }); noise(v, { at, type: 'lowpass', f0: 700, f1: 200, d: 0.05, g: g * 0.35 }); }
-    else { tone(v, { at, f0: 250, f1: 205, a: 0.002, d: 0.1, g: g * 0.4 }); noise(v, { at, f0: 1500, q: 1.2, d: 0.05, g: g * 0.35 }); }
-  }
-  // a slow 7/8 (3+2+2), as in dances still played in Greece
-  const PATTERN = [1, 0, 0.35, 0.8, 0, 0.7, 0.3];
-  function drums(dt, hero, giants) {
-    for (const g of aggro) if (g.removed || !g.alive || (giants.length && !giants.includes(g))) aggro.delete(g);
-    let want = 0; if (hero?.alive !== false && !quiet) for (const g of aggro) want += g.boss || g.kind === 'king' ? 0.7 : g.human ? 0.2 : 0.38; want = Math.min(1, want);
-    drumLevel += (want - drumLevel) * (1 - Math.exp(-dt * (want > drumLevel ? 0.9 : 0.35)));
-    const now = ctx.currentTime; if (drumLevel < 0.03) { nextBeat = 0; beat = 0; return; }
-    if (nextBeat < now) nextBeat = now + 0.02;
-    while (nextBeat < now + lookahead) {
-      const s = beat % 7, p = PATTERN[s]; const soft = p < 0.5;
-      if (p && !(soft && drumLevel < 0.45)) { const v = voice('drum', { dur: 0.6 + nextBeat - now, prio: 6, gap: 0, echo: 0.12, gain: 0.16 + 0.36 * drumLevel }); if (v) drumHit(v, nextBeat - now, p, !soft); }
-      nextBeat += 0.235 - 0.03 * drumLevel; beat++;
+  const drumHit = (v, at, g) => hit(v, 'drum', g, { at });
+  /** How near the fighting is decides how much of the battle music is heard. When it has been quiet for a while the lyre begins. */
+  function direct(dt, hero, giants, game) {
+    for (const g of aggro) if (g.removed || !g.alive || !giants.includes(g)) aggro.delete(g);
+    const live = hero?.alive !== false, war = level === 'troy' && !!game?.war && game.stage !== 'free'; let want = war ? 0.38 : alarm && level === 'troy' && game?.stage !== 'free' ? 0.8 : 0;
+    if (live && hero && !quiet) for (const g of giants) { // soldiers count when they are near, giants once they have seen him
+      if (!g.alive || g.removed || g.asleep || !g.human && !aggro.has(g)) continue; const d = Math.hypot(g.position.x - hero.position.x, g.position.z - hero.position.z);
+      want += (g.boss || g.kind === 'king' ? 0.7 : g.human ? 0.15 : 0.42) * Math.max(0, Math.min(1, g.human ? 1.6 - d / 12 : 1.5 - d / 60));
     }
+    want = live ? Math.min(1, want) : 0;
+    fight += (want - fight) * (1 - Math.exp(-dt * (want > fight ? 0.9 : 0.16))); if (!want && fight < 0.02) fight = 0; sting -= dt; heldT -= dt;
+    score.gain.setTargetAtTime(live ? (sting > 0 ? 0.35 : 0.9) : 0.25, ctx.currentTime, sting > 0 ? 0.15 : 0.9); // it steps back while a short piece plays
+    if (fight > 0.06) { calmT = 0; if (heldT <= 0) { heldT = 0.4; const part = (a, b) => Math.round(Math.max(0, Math.min(1, (fight - a) / (b - a))) * 20) / 20; music.set('battle', [0.35 + 0.65 * part(0, 0.3), part(0.12, 0.4), part(0.3, 0.68)], 2); } }
+    else { calmT += dt; const at = level === 'telepylos' || game?.stage === 'free'; if (at && calmT > 5) music.set('home', [0.5], 4); else if (music.playing === 'battle' || !at) music.set(null, [], 3); }
+    music.update(dt);
   }
 
   function startBeds() {
@@ -310,8 +261,6 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
       const n = sr * sec | 0, b = ctx.createBuffer(1, n, sr), o = b.getChannelData(0); fn((at, len, f) => { let i = at * sr | 0; for (let k = 0, m = len * sr | 0; k < m; k++, i++) o[i % n] += f(k / sr, k / m); }, sec); return b; };
     const TAU = Math.PI * 2, crickets = make(5, (put, T) => { for (const [f, gap, g] of [[4150, 0.5, 0.5], [4480, 0.625, 0.34], [3890, 1, 0.4]]) for (let t = 0.05; t < T - 0.01; t += gap) for (let k = 0; k < 3; k++) put(t + k * 0.042, 0.03, (s, u) => g * Math.sin(TAU * f * s) * Math.sin(Math.PI * u)); });
     const crackle = make(6, (put, T) => { for (let i = 0; i < 150; i++) { const big = Math.random() < 0.12, g = big ? rnd(0.5, 0.9) : rnd(0.06, 0.35), d = big ? 0.03 : rnd(0.004, 0.014), f = rnd(900, 3800); put(Math.random() * T, d * 4, s => g * Math.exp(-s / d) * (0.6 * (Math.random() * 2 - 1) + 0.5 * Math.sin(TAU * f * s))); } });
-    const stereo = ([l, r]) => { const b = ctx.createBuffer(2, l.length, sr); b.copyToChannel(l, 0); b.copyToChannel(r, 1); return b; };
-    cries = { greek: [ALALAI, ALALAI, ELELEU].map(w => stereo(greekCry(sr, w))), trojan: [0, 1].map(() => stereo(trojanCry(sr))), army: [stereo(armyRoar(sr))] }; const din = stereo(battleDin(sr));
     const src = (buf, rate = 1) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; if (buf.loopFrom) { s.loopStart = buf.loopFrom; s.loopEnd = buf.duration; } s.playbackRate.value = rate; s.start(0, buf.loopFrom || 0); return s; };
     const filt = (type, f, q = 0.7) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; }, gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
     const lfo = (f, depth, target) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; g.gain.value = depth; o.connect(g).connect(target); o.start(); };
@@ -320,7 +269,7 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
     const w = filt('bandpass', 360, 1.4); lfo(0.043, 150, w.frequency); lfo(0.101, 60, w.frequency); src(brown, 1.7).connect(w).connect(wind);
     src(crickets).connect(cric);
     const rg = gain(0.8, roar); lfo(0.37, 0.16, rg.gain); lfo(1.3, 0.09, rg.gain); src(brown, 0.8).connect(filt('lowpass', 330)).connect(rg); const hiss = gain(0.05, roar); src(white).connect(filt('bandpass', 900, 0.5)).connect(hiss);
-    src(crackle).connect(filt('highpass', 500)).connect(crack); const fl = filt('lowpass', 1500); src(din).connect(fl).connect(far); const fg = gain(0.55, wet); far.connect(fg);
+    src(crackle).connect(filt('highpass', 500)).connect(crack); const fl = filt('lowpass', 1500); fl.connect(far); const crowd = () => { if (!sounds.play('din', fl, ctx.currentTime, { loop: true })) setTimeout(crowd, 700); }; crowd(); const fg = gain(0.55, wet); far.connect(fg);
     for (const [f, F, g] of [[0.29, 480, 0.5], [0.235, 640, 0.36]]) { const b = gain(0, breath), r = ctx.createOscillator(), sh = ctx.createWaveShaper(), c = new Float32Array(257); for (let i = 0; i < 257; i++) { const x = i / 128 - 1; c[i] = g * (x > 0 ? x * x : 0.45 * x * x); } sh.curve = c; r.frequency.value = f; r.connect(sh).connect(b.gain); r.start(); src(white, 0.9).connect(filt('bandpass', F, 1.1)).connect(filt('lowpass', 1400)).connect(b); }
     // a low bowed note, with a second string rubbing against it, for when someone has noticed something
     const tense = gain(0, bus), tl = filt('lowpass', 220, 0.8); tl.connect(tense); for (const [f, g] of [[73.4, 0.5], [74.3, 0.4], [110.1, 0.22], [36.7, 0.35]]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(gain(g, tl)); o.start(); } lfo(5.1, 0.06, tl.detune); const tr = gain(0.16, tl); src(brown, 1.3).connect(tr);
@@ -361,18 +310,20 @@ export function createAudio({ events, camera, context = null, lookahead = 0.18 }
   }
   events.on('ui:level', ({ id }) => enter(id));
   function update(dt, { hero, giants = [], greeks = [], game } = {}) {
-    enter(game?.levelId || 'telepylos');
-    if (!ctx) return; reap(); drums(dt, hero, giants);
+    enter(game?.levelId || 'telepylos'); begun = true;
+    if (!ctx) return; reap(); direct(dt, hero, giants, game);
     if (level === 'troy') { troyBeds(dt, hero, giants, greeks, game); if (camera && dt > 0) { footsteps(dt, giants, camera.matrixWorld.elements); footsteps(dt, greeks, camera.matrixWorld.elements); } return; }
     if (beds && (bedT -= dt) < 0) { // nearer the harbour the surf is louder; higher up, the wind
       bedT = 0.3; const z = camera ? camera.matrixWorld.elements[14] : 0, y = camera ? camera.matrixWorld.elements[13] : 4, k = Math.max(0, Math.min(1, (z + 70) / 100));
       beds.surf.gain.setTargetAtTime(0.1 + 0.34 * k * k, ctx.currentTime, 0.5); beds.wind.gain.setTargetAtTime(0.1 + 0.008 * Math.max(0, Math.min(20, y - 4)) + 0.05 * (1 - k), ctx.currentTime, 0.5);
     }
   }
+  /** The title screen has no level yet, so the music looks after itself until one begins. */
+  function title() { unlock(); if (!ctx || begun) return; const tick = setInterval(() => { if (begun) return clearInterval(tick); music.update(0.1); }, 100); music.set('home', [0.85], 1.5); }
   function unlock() {
     if (!ctx) { const C = globalThis.AudioContext || globalThis.webkitAudioContext; if (!C) return; try { init(new C({ latencyHint: 'interactive' })); startBeds(); if (level === 'troy') startTroy(); } catch (e) { console.warn('No sound:', e); ctx = null; return; } }
     if (ctx.state === 'suspended') ctx.resume?.()?.catch?.(() => {});
   }
   if (context) init(context);
-  return { unlock, setMuted, get muted() { return muted; }, update, startBeds, soloVoices() { if (troy) { troy.shell.disconnect(); troy.breath.disconnect(); troy.far.disconnect(); } }, get voiceCount() { return voices.length; }, count: group => voices.reduce((n, v) => n + (v.group === group), 0) };
+  return { unlock, title, get music() { return music; }, get sounds() { return sounds; }, get fight() { return fight; }, get out() { return master; }, setMuted, get muted() { return muted; }, update, startBeds, soloVoices() { if (troy) { troy.shell.disconnect(); troy.breath.disconnect(); troy.far.disconnect(); } }, get voiceCount() { return voices.length; }, count: group => voices.reduce((n, v) => n + (v.group === group), 0) };
 }

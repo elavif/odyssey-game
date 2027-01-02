@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'; import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [url, out, js, wait = '600'] = process.argv.slice(2);
 const dir = mkdtempSync(path.join(os.tmpdir(), 'shot-'));
-const ch = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,800', '--use-angle=metal', '--enable-gpu', '--no-first-run', '--mute-audio', '--hide-scrollbars', '--disable-background-timer-throttling', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const ch = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--window-size=1280,800', '--use-angle=metal', '--enable-gpu', '--no-first-run', '--mute-audio', '--hide-scrollbars', '--disable-background-timer-throttling', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const done = c => { ch.once('exit', () => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch {} process.exit(c); }); ch.kill(); setTimeout(() => process.exit(c), 3000); };
 setTimeout(() => { console.log('TIMEOUT'); done(2); }, 90000);
 const port = await new Promise(r => { let b = ''; ch.stderr.on('data', d => { b += d; const m = b.match(/127\.0\.0\.1:(\d+)/); if (m) r(m[1]); }); });

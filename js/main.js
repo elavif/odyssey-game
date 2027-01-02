@@ -100,6 +100,7 @@ function step(real) {
 
 const params = new URLSearchParams(location.search);
 const manual = params.has('manual'); // automated tests drive step() themselves
+for (const k of ['pointerdown', 'keydown']) addEventListener(k, () => { if (mode === 'title') audio.title(); }, { once: true }); // browsers allow sound only after a click or a key
 window.odyssey = { THREE, scene, camera, renderer, input, events, hud, audio, step, load,
   get mode() { return mode; }, run(seconds, each) { for (let t = 0; t < seconds; t += 1 / 60) { each?.(t); step(1 / 60); } } };
 
