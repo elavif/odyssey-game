@@ -1,9 +1,9 @@
 // Actions: attack (LMB), alt (RMB), roll (Space), sprint (Shift), lock (Q / middle mouse), interact (E), drink (R),
-// weapon1..3 (1 2 3), next / prev (wheel), sandbox (Tab), pause (Esc / P), help (H), mute (M), sneak (C), skip (K), fwd back left right.
+// weapon1..3 (1 2 3), next / prev (wheel), sandbox (Tab), pause (Esc / P), help (H), mute (M), sneak (C), skip (K), stone (G), jar (T), fwd back left right.
 const KEYS = {
   KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
   Space: 'roll', ShiftLeft: 'sprint', ShiftRight: 'sprint', KeyQ: 'lock', KeyE: 'interact', KeyR: 'drink',
-  Digit1: 'weapon1', Digit2: 'weapon2', Digit3: 'weapon3', Tab: 'sandbox', KeyP: 'pause', KeyH: 'help', KeyM: 'mute', KeyC: 'sneak', KeyK: 'skip',
+  Digit1: 'weapon1', Digit2: 'weapon2', Digit3: 'weapon3', Tab: 'sandbox', KeyP: 'pause', KeyH: 'help', KeyM: 'mute', KeyC: 'sneak', KeyK: 'skip', KeyG: 'stone', KeyT: 'jar',
 };
 export function createInput(el) {
   const held = new Set(), pressed = new Set(), released = new Set();

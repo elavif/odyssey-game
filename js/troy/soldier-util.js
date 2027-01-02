@@ -21,17 +21,19 @@ export function poolFor(events) {
     events.on('troy:alarm', () => { for (const s of p.all) s.raise(Math.random() * 1.6); });
     events.on('villager:scream', e => { const q = e.villager?.position; if (q) hear(p, q.x, q.z, 16); });
     events.on('arrow:stuck', e => { if (e.point) hear(p, e.point.x, e.point.z, 7); });
+    events.on('spear:stuck', e => { if (e.point) hear(p, e.point.x, e.point.z, 12); });
+    events.on('giant:died', ({ giant: g, silent, byTakedown }) => { if (g?.human && !byTakedown && silent) hear(p, g.position.x, g.position.z, 10); }); // a man in bronze does not fall quietly unless he is held
   }
   return p;
 }
 /** Men of the night watch within r metres go and look. */
-export function hear(pool, x, z, r) { for (const s of pool.all) s.hear(x, z, r); }
+export function hear(pool, x, z, r, opts) { for (const s of pool.all) s.hear(x, z, r, opts); }
 /** Fighting at a point wakes the sleepers within r. */
 export function noise(pool, x, z, r = 6) { for (const s of pool.all) if (s.asleep && Math.hypot(s.position.x - x, s.position.z - z) < r) s.rouse(.4 + Math.random() * 1.2); }
 
 /** Exact test against colliders and the ramp: nothing solid between the two points. */
 export function lineClear(world, ax, ay, az, bx, by, bz) {
-  for (const c of world.colliders) if (segCollider(c, ax, ay, az, bx, by, bz) >= 0) return false;
+  for (const c of world.colliders) if (!c.thin && segCollider(c, ax, ay, az, bx, by, bz) >= 0) return false;
   if (Math.min(az, bz) < -90) for (let i = 1; i < 8; i++) { const t = i / 8; if (ay + (by - ay) * t < world.heightAt(ax + (bx - ax) * t, az + (bz - az) * t)) return false; }
   return true;
 }

@@ -154,7 +154,7 @@ html, body { margin: 0; height: 100%; background: #0d0a08; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .loading .run { animation: none; } .lbar { transition: none; } }
 
 /* hiding in Troy: how visible he is, and who has noticed something */
-.eye { position: absolute; left: 50%; bottom: 1.5rem; width: 13rem; margin-left: -6.5rem; text-align: center; padding: .4rem 0 .35rem; background: var(--glaze-a); --x: 0; }
+.eye { position: absolute; left: 50%; bottom: 1.5rem; width: 16rem; margin-left: -8rem; text-align: center; padding: .4rem 0 .35rem; background: var(--glaze-a); --x: 0; }
 .eye svg { display: block; width: 4.6rem; height: 2.6rem; margin: 0 auto .1rem; overflow: visible; transform: scaleY(calc(.3 + .7 * var(--x))); transition: transform .2s; } .eye path, .eye circle { transition: fill .2s, opacity .2s; }
 .e-white { fill: var(--cream); opacity: calc(.28 + .72 * var(--x)); } .e-iris { fill: var(--terra-deep); } .e-pupil { fill: var(--glaze); } .e-lid { fill: none; stroke: var(--terra); stroke-width: 5; stroke-linecap: round; } .eye.seen .e-iris { fill: #e2341b; }
 .e-see { font-size: 1rem; line-height: 1.25; } .eye.seen .e-see { color: #ff9d83; } .e-how { font-size: .88rem; color: var(--dim); line-height: 1.25; }

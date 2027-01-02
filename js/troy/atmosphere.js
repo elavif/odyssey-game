@@ -1,7 +1,7 @@
 // Night over Troy: ground, sky, moonlight, and the fires that spread as the city falls.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FIRES, heightAt } from './layout.js';
+import { FIRES, LAMPS, heightAt } from './layout.js';
 import { createGround } from './atmosphere-ground.js';
 import { makeNoise, makeSky, makeFlames, makeSmoke, makeEmbers, blockAt } from './atmosphere-fx.js';
 
@@ -64,8 +64,9 @@ export function createAtmosphere({ scene, renderer, world }) { // eslint-disable
     }
     return { x, y, z, stage: f.stage, power: b ? 80 + f.size * 18 : f.size <= 1 ? 30 : 11 * f.size * f.size, reach: b ? 46 : 18 + f.size * 7, seed: i * 1.73, score: 0, slot: null };
   });
+  for (const [i, f] of LAMPS.entries()) hearths.push({ x: f.x, y: heightAt(f.x, f.z) + (f.big ? 2.2 : 2.1), z: f.z, stage: 0, lamp: f, power: f.big ? 30 : 16, reach: f.big ? 25 : 15, seed: i * 2.31, score: 0, slot: null });
   const lamps = Array.from({ length: LIGHTS }, () => { const l = new THREE.PointLight(0xff8a3c, 0, 30, 2); root.add(l); return { l, fire: null, level: 0, leaving: false }; });
-  const order = [...hearths], byScore = (a, b) => b.score - a.score, grown = h => h.stage === 0 ? 1 : h.stage === 1 ? U.uS.value.y : U.uS.value.z;
+  const order = [...hearths], byScore = (a, b) => b.score - a.score, grown = h => h.lamp ? (h.lamp.lit ? 1 : 0) : h.stage === 0 ? 1 : h.stage === 1 ? U.uS.value.y : U.uS.value.z;
 
   const f = new THREE.Vector3(), rx = new THREE.Vector3(0, 1, 0).cross(dir).normalize(), ry = new THREE.Vector3().crossVectors(dir, rx), col = new THREE.Color();
   let s = 0, target = 0, rate = 0.2, inside = 0, wantInside = false, flare = 0, think = 0;

@@ -115,3 +115,11 @@ intro:helen {} | intro:jab {} | intro:heart {rate} | intro:caught {}
 ## Revision 4 (the cost to the Greeks)
 - game.js `HORSE_MEN` / `LATER_MEN`: the known men. fate 'lives' = draws back before he is killed (Menelaus, Diomedes, Neoptolemus, Epeius, Teucer); fate 'falls' = so too until `g.due` is set (Eurydamas in the streets, Anticlus in the market, Cyanippus at the palace), then Trojans prefer him and he can be killed near the hero. `fallen` keeps the dead across retries.
 - soldier-util.js GREEK_LOSS sets how fast companions die. Their bodies stay (14 at most besides the known men). Emits `army:died`; the ending counts all Greek dead and names the men from the horse.
+
+## Revision 5 (a longer night, and guards who have to be tricked)
+- Stages: horse -> **sneak** (steal the handle of the winch from the captain of the watch in the market) -> **back** (bring it to the gate) -> **gate** -> streets ... Each is a checkpoint. `atWar(name)` replaces index comparisons.
+- tricks.js (only while game.stealth): G stone (`lure`: the nearest man goes, a man within 8 m of him only turns his head, the third stone within 75 s leads to the thrower), T jar of wine (from the hero's own jars; the captain refuses), lamps (E or an arrow; a guard comes to light them again), dragging bodies, the handle.
+- layout.js: LAMPS (`lit` feeds `lightAt`), SENTRIES (`back` = where he looks after the warning), PATROLS (`keeper` = the captain), SEARCHERS, bakersCut and smithsCut. Patrols walk on one side of an alley, so that a man at the other wall is 2.5 m away or more: keep carts and stalls off their line.
+- Seeing: crouched and still in the dark = range x0.3 (`STILL`). Bodies: `bodyRange`. Three bodies found = alarm. `mood.wary` widens all sight.
+- Arrows: 4 during the night. Bronze stops one from the front; from behind it kills, but the fall is heard at 10 m.
+- New events: stone:throw, stone:land, lamp:out, lamp:lit, wine:left, wine:drunk, body:drag, troy:handle, trick:wise, soldier:body, soldier:missing, soldier:bronze.

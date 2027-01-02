@@ -54,13 +54,21 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     /** The alarm: he wakes, leaves his round and hunts. */
     raise(delay = 0) { if (raiseT < 0 && !raised) raiseT = delay; },
     /** A sound that carries r metres from (x, z); matters only to the night watch. */
-    hear(x, z, r) { if (!watching) return; if (g.asleep) { if (Math.hypot(x - position.x, z - position.z) < r * 0.4) g.rouse(rnd(0.3, 1)); } else watch.hear(x, z, r); },
+    hear(x, z, r, opts) { if (!watching) return; if (g.asleep) { if (Math.hypot(x - position.x, z - position.z) < r * (g.drunk ? 0.2 : 0.4)) g.rouse(rnd(0.3, 1)); } else watch.hear(x, z, r, opts); },
+    suspect(x, z, level, opts) { if (watching) watch.suspect(x, z, level, opts); },
+    /** Send a man of the watch to do something: {x, z, r, time, done(g)}. Whatever makes him suspicious comes first. */
+    errand(e) { return watching && watch.errand(e); }, get busy() { return watching && watch.busy; },
+    /** Too much wine. */
+    doze() { if (!g.alive || g.mind === 'alert') return; g.asleep = g.drunk = true; g.mind = 'asleep'; g.aware = 0; wakeT = -1; model.setTorch?.(false); setAction('sleep'); },
+    get watching() { return watching && g.alive; }, get post() { return order.type === 'sentry' ? order : null; }, holds: false, drunk: false, fooled: 0,
     /** May the hero h kill him silently now? */
     canTakedown(h) {
-      if (greek || !g.alive || g.downed || g.mind === 'alert' || !h) return false;
+      if (greek || !g.alive || g.downed || g.mind === 'alert' || g.holds || !h) return false;
       const dx = h.position.x - position.x, dz = h.position.z - position.z; if (dx * dx + dz * dz > 1.9 * 1.9) return false;
       return g.asleep || Math.abs(wrapAngle(Math.atan2(dx, dz) - g.yaw)) > 1.75;
     },
+    /** ... or take what hangs on his belt? */
+    canRob(h) { if (!g.holds || !g.alive || g.mind === 'alert') return false; const dx = h.position.x - position.x, dz = h.position.z - position.z; return dx * dx + dz * dz < 1.9 * 1.9 && (g.asleep || Math.abs(wrapAngle(Math.atan2(dx, dz) - g.yaw)) > 1.6); },
     /** {type:'attack'|'follow'|'goto'|'hold'|'hide', x, z, r}, {type:'patrol', points, loop, wait}, {type:'sentry', x, z, yaw} */
     order(o) {
       if (hiding) { hiding = g.hiding = false; }
@@ -116,8 +124,9 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     const down = g.downed, asleepNow = g.asleep || watching && g.mind !== 'alert' || g.action === 'wake' && g.t < 0.35, p = hit.point || position;
     let mul = ranged ? (head ? (ai ? 1.3 : boss ? 1.6 : sturdy ? 2 : 3.2) : hit.attack === 'throw' ? 1.5 : leg ? 0.85 : 1) : 1, poise = (hit.poise || 0) * (ai ? 0.6 : 1);
     if (ai) mul *= AI_DAMAGE * (heroD > 28 ? FAR_DAMAGE : 1) * (greek && !noble ? (g.due ? GREEK_LOSS * 2.5 : GREEK_LOSS) : 1);
-    if (down) mul *= 1.5; if (asleepNow) mul *= 3;
     const facing = hit.dir ? Math.abs(wrapAngle(Math.atan2(-hit.dir.x, -hit.dir.z) - g.yaw)) : 0;
+    const bronze = hit.weapon === 'bow' && watching && !g.asleep && g.mind !== 'alert' && facing < 1.9; // helmet, shield and breastplate: an unaware guard can only be shot from behind
+    if (down) mul *= 1.5; if (bronze) { mul = 0.35; events.emit('soldier:bronze', { soldier: g }); } else if (asleepNow) mul *= ranged ? 4.5 : 3;
     let blocked = K.shield && g.guard > 0.55 && facing < 1.15 && !down && !asleepNow && (!g.action || g.action === 'block' || g.action === 'shout' || covered()) && !(ranged && (head || leg)), broken = false;
     if (blocked && !ai && BREAKERS.has(hit.attack)) { blocked = false; broken = true; guardOff = 1.6; g.guard = 0; poise *= 1.6; }
     const poke = blocked && !ai && hit.attack === 'thrust1'; // a spear finds its way past the rim
@@ -132,7 +141,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     if (hit.dir && !down) { const l = Math.hypot(hit.dir.x, hit.dir.z) || 1; kx = hit.dir.x / l * push; kz = hit.dir.z / l * push; }
     if (g.hp <= 0) {
       if (hit.attack === 'takedown' && !g.asleep) g.dieKind = 'takedown'; g.asleep = false; model.setTorch?.(false); setAction('die'); g.alive = false; g.poise = 0; g.target = null; g.engaged = false; res.killed = true;
-      if (greek) events.emit('greek:died', { soldier: g }); else events.emit('giant:died', { giant: g, byHero: !ai && hit.by !== null, silent: !!(hit.silent || asleepNow) });
+      if (greek) events.emit('greek:died', { soldier: g }); else events.emit('giant:died', { giant: g, byHero: !ai && hit.by !== null, silent: !!(hit.silent || asleepNow), byTakedown: hit.attack === 'takedown' });
       return res;
     }
     if (!ai && hero) { provoked = 14; unseenT = 0; forgetT = 0; lastX = hero.position.x; lastZ = hero.position.z; guardOn = true; guardT = 1.5; if (g.target !== hero && !g.asleep) { g.target = null; tick = 0; } }
@@ -437,7 +446,7 @@ export function createSoldier({ scene, world, combat, events, missiles, faction 
     } else if (g.alive) g.state = 'idle';
     if (watching && !frozen && g.alive) night(dt);
     guarding(T, d, dt);
-    if (g.action === 'die' && g.t >= 1 && (corpseT += ctx.alarm === false && corpseT < g.rest ? dt * 0.03 : dt) > g.rest + SINK) { g.removed = true; g.model.root.visible = false; return; }
+    if (g.action === 'die' && g.t >= 1 && (corpseT += ctx.alarm === false && corpseT < g.rest ? dt * 0.008 : dt) > g.rest + SINK) { g.removed = true; g.model.root.visible = false; return; }
     move(dt); sync(dt, T, d);
   }
   const drawing = () => !!hero && (hero.aiming || hero.action === 'throw' || hero.draw > 0);

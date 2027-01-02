@@ -13,9 +13,9 @@ export const CONTROLS = [
 ];
 const TROY_KEYS = { Q: 'Keep your eyes on one enemy', E: 'Take a guard down from behind, take back your spear, or do what the screen says', Tab: 'Sandbox: add soldiers, go to another part of the story' };
 const TITLE_KEYS = { Q: 'Keep your eyes on one enemy', E: 'Take back your spear, or do what the screen says', Tab: 'Sandbox: add enemies and try things out' };
-const SNEAK = ['C', 'Sneak: slow, quiet and harder to see'];
+const SNEAK = ['C', 'Sneak: slow, quiet and harder to see'], TRICKS = [['G', 'Hold to aim a stone, let go to throw it: a guard will go and look'], ['T', 'Leave a jar of wine for a guard']];
 /** The list of controls, worded for one level ('troy', 'title', anything else: Telepylos). */
-export const controlsFor = level => { const w = level === 'troy' ? TROY_KEYS : level === 'title' ? TITLE_KEYS : null; if (!w) return CONTROLS; const l = CONTROLS.map(([k, t]) => [k, w[k] || t]); l.splice(4, 0, level === 'title' ? [SNEAK[0], 'Sneak, in Troy: slow, quiet and harder to see'] : SNEAK); return l; };
+export const controlsFor = level => { const w = level === 'troy' ? TROY_KEYS : level === 'title' ? TITLE_KEYS : null; if (!w) return CONTROLS; const l = CONTROLS.map(([k, t]) => [k, w[k] || t]); l.splice(4, 0, level === 'title' ? [SNEAK[0], 'Sneak, in Troy: slow, quiet and harder to see'] : SNEAK, ...(level === 'troy' ? TRICKS : [])); return l; };
 const CARDS = { // used where the level list gives no words of its own
   troy: { art: TROY, name: 'Troy', place: 'The wooden horse', text: 'The Greeks have besieged the city of Troy for ten years, and tonight Odysseus and his men are hidden inside a great wooden horse that the Trojans have pulled through their gate. Climb out, open the gate for the Greek army, and fight through the streets beside your friends.' },
   telepylos: { art: HARBOUR, name: 'Telepylos', place: 'The harbour of the giants', text: 'On the way home from Troy, Odysseus brings his ships to rest in the harbour of the Laestrygonians, a people of giants, who throw rocks down on them. Stand on the shore with your sword, your spear and your bow, and hold the giants back from your men.' },
@@ -256,7 +256,7 @@ export function createHud({ root, camera, events }) {
     noticed.length = 0; for (const m of notices) m.seen = 0;
     if (on) {
       const e = Math.round(Math.max(0, Math.min(1, game.exposure || 0)) * 50) / 50; if (st.eye._x !== e) { st.eye._x = e; st.eye.style.setProperty('--x', e); }
-      text(st.see, e < 0.3 ? 'Hard to see' : e < 0.65 ? 'Partly hidden' : 'Easy to see'); text(st.how, hero.sneaking ? 'Sneaking (C: stand up)' : 'C: sneak'); cls(st.eye, 'seen', e >= 0.65); cls(st.eye, 'low', hero.sneaking);
+      text(st.see, e < 0.05 ? 'Hidden' : e < 0.3 ? 'Hard to see' : e < 0.65 ? 'Partly hidden' : 'Easy to see'); text(st.how, `${hero.sneaking ? 'C: stand up' : 'C: sneak'} · G: stone · T: wine`); cls(st.eye, 'seen', e >= 0.65); cls(st.eye, 'low', hero.sneaking);
       for (const g of giants) if (g.human && g.alive && !g.removed && g.aware > 0.05) noticed.push(g); noticed.sort(keener); if (noticed.length > NEYES) noticed.length = NEYES;
     }
     for (const g of noticed) {
@@ -442,7 +442,7 @@ export function createHud({ root, camera, events }) {
       tog('No damage', 'toggleGod', () => lastHero?.god); tog('Endless arrows', 'toggleArrows', () => lastHero?.infiniteArrows);
       tog('Freeze soldiers', 'toggleAI', () => lastGame?.sandbox?.aiFrozen); tog('Slow motion', 'toggleSlowmo', slow);
       g = group('two'); head('Go to a part of the story');
-      for (const [id, t] of [['horse', 'The horse'], ['sneak', 'Sneak to the gate'], ['gate', 'At the gate'], ['streets', 'The main street'], ['market', 'The market'], ['court', 'The court of Deiphobus']]) btn(g, t, () => call('gotoStage', id));
+      for (const [id, t] of [['horse', 'The horse'], ['sneak', 'Steal the handle'], ['back', 'Back with the handle'], ['gate', 'At the gate'], ['streets', 'The main street'], ['market', 'The market'], ['court', 'The court of Deiphobus']]) btn(g, t, () => call('gotoStage', id));
     }
     function closeButton() { g = group(); btn(g, 'Close (Tab)', () => { // the same path as the key, so that main.js gives the mouse and keyboard back to the hero
       for (const t of ['keydown', 'keyup']) dispatchEvent(new KeyboardEvent(t, { code: 'Tab', cancelable: true })); }); }

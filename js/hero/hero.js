@@ -29,7 +29,7 @@ export function createHero({ scene, camera, world, input, combat, events, model,
   const hero = {
     position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, radius: HERO.radius, height: HERO.height,
     hp: HERO.maxHp, maxHp: HERO.maxHp, stamina: HERO.maxStamina, maxStamina: HERO.maxStamina,
-    weapon: 'sword', arrows: WEAPONS.bow.arrows, maxArrows: WEAPONS.bow.arrows, wine, maxWine: wine, spearInHand: true, sneaking: false, noise: 0,
+    weapon: 'sword', arrows: WEAPONS.bow.arrows, maxArrows: WEAPONS.bow.arrows, wine, maxWine: wine, spearInHand: true, sneaking: false, dragging: false, noise: 0,
     action: null, attackActive: false, aiming: false, draw: 0, alive: true, invulnerable: false,
     god: false, infiniteArrows: false, damageMul: 1, lockTarget: null,
     get cameraYaw() { return cam.yaw; }, set cameraYaw(v) { cam.yaw = v; },
@@ -37,6 +37,8 @@ export function createHero({ scene, camera, world, input, combat, events, model,
     setGiants(list) { giants = list; },
 
     setSneak,
+    /** a short bend of the body: picking up, putting down, throwing a pebble */
+    gesture(time = PICKUP_TIME) { if (hero.action || !hero.alive) return false; stopAim(); begin('pickup', time); return true; },
     takedownTarget: () => (stealth && !hero.action ? findVictim() : null),
     takeHit(hit) {
       if (!hero.alive || hero.god) return false;
@@ -335,7 +337,7 @@ export function createHero({ scene, camera, world, input, combat, events, model,
       else if (hero.action === 'pickup') speed = 1.2;
       else if (input.held('sprint') && moving && !exhausted && !hero.sneaking) { sprinting = true; speed = HERO.sprint; }
       else if (hero.lockTarget) speed *= 0.86;
-      if (hero.sneaking) speed = Math.min(speed, SNEAK_SPEED);
+      if (hero.sneaking) speed = Math.min(speed, SNEAK_SPEED); if (hero.dragging) speed = Math.min(speed, 1.35);
       speed *= 1 - 0.45 * clamp(-pos.y / 0.9, 0, 1);          // wading
       const k = moving ? 13 : 17; v.x = damp(v.x, want.x * speed, k, dt); v.z = damp(v.z, want.z * speed, k, dt);
       if (!moving && v.x * v.x + v.z * v.z < 0.0025) v.x = v.z = 0;
